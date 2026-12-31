@@ -125,3 +125,5 @@ in_ios:"Tik in Safari op de deelknop en dan op “Zet op beginscherm”. Misschi
 in_other:"Open het menu van je browser en kies “App installeren” of “Toevoegen aan startscherm”.",
 up_p:"Er is een nieuwe versie van de app klaar. Bewaar eerst wat je aan het invullen bent.",
 up_btn:"Nu bijwerken"});
+// Optional tables in data.js: type localities by mineral, and other spellings of localities.
+window.TYPELOC??=[];window.LOCALIAS??=[];

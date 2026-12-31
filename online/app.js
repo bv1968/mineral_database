@@ -14,7 +14,7 @@ const code=(set,k)=>set==='cls'?TEXT[lang].cls_c[k]??k:codeItem(set,k).name;
 const cmp=(a,b)=>String(a).localeCompare(String(b),lang,{numeric:true,sensitivity:'base'});
 let regions;
 const CN=new Map(COUNTRIES);
-const country=c=>{ if(!c)return ''; if(lang==='en')return CN.get(c)||c;
+const country=c=>{ if(!c)return '';if(c==='MOON')return lang==='nl'?'Maan':'Moon'; if(lang==='en')return CN.get(c)||c;
   try{regions??=new Intl.DisplayNames(['nl'],{type:'region',fallback:'none'});return regions.of(c)||CN.get(c)||c}catch{return CN.get(c)||c} };
 
 /* ---------- storage: the online collection of whoever is signed in, see remote.js ---------- */
@@ -67,7 +67,7 @@ const SETCOL={src:'sources',status:'statuses',size:'sizes'},COLSET={sources:'src
 const docId=k=>k==='?'?'_q':k;       // "?" can't be a document name
 function codeItem(set,k){
   const d=rows[SETCOL[set]].get(docId(k)),e=TEXT.en[set+'_c'][k],n=TEXT.nl[set+'_c'][k];
-  const x={id:k,code:d?.code??k,en:d?d.en:e,nl:d?d.nl:n,limits:d?.limits||'',out:d?!!d.out:set==='status'&&k==='W',builtin:e!==undefined};
+  const x={id:k,code:d?.code??k,en:d?d.en:e,nl:d?d.nl:n,limits:d?.limits||'',out:d?!!d.out:set==='status'&&k==='W',also:CODE_ALSO[set]?.[k]||'',builtin:e!==undefined};
   x.name=(lang==='nl'?x.nl||x.en:x.en||x.nl)||k;return x;
 }
 const codeItems=set=>{const b=Object.keys(TEXT.en[set+'_c']),own=[...rows[SETCOL[set]].keys()].filter(k=>k!=='_q'&&!b.includes(k));
@@ -85,11 +85,12 @@ function curOpts(sel){
 const baseMin=new Map(), mainByName=new Map();
 for(const [id,name,variety,strunz,formula,group] of MINERALS)if(!variety){baseMin.set(id,{id,name,strunz,formula,group});if(!mainByName.has(name))mainByName.set(name,id)}
 for(const [id,name,variety,strunz,formula,group] of MINERALS)if(variety)baseMin.set(id,{id,name:variety,parent:mainByName.get(name),strunz,formula,group});
+for(const [id,tl,fr] of TYPELOC)if(baseMin.has(id))Object.assign(baseMin.get(id),{tl,fr:fr||[]});
 const baseLoc=new Map(LOCALITIES.map(([id,name,cc,full])=>[id,{id,name,cc,full}]));
 let MIN,LOC;
 function rebuild(){
   MIN=new Map(baseMin);MIN.set('unknown',{id:'unknown',name:'',unknown:1,strunz:'',formula:''});
-  for(const [id,d] of rows.minerals)MIN.set(id,{group:baseMin.get(id)?.group,...d,id});
+  for(const [id,d] of rows.minerals){const b=baseMin.get(id);MIN.set(id,{group:b?.group,tl:b?.tl,fr:b?.fr,...d,id})};
   LOC=new Map(baseLoc);
   for(const [id,d] of rows.localities)LOC.set(id,{...d,id});
 }
@@ -100,6 +101,13 @@ const title=s=>s.v?mname(s.v):mname(s.m)||'?';
 const strunz=s=>vari(s)?.strunz||main(s).strunz||'';
 const cls=x=>/^[1-9]/.test(x)?x[0]:'0';
 const tag=s=>{const z=strunz(s);return z?z+'_'+s.n:'–_'+s.n};
+// Crystal system in words: "mon./ps'hex." is monoclinic, pseudohexagonal; "hex./trig." is hexagonal or trigonal.
+const crystal=c=>String(c||'').split('/').filter(Boolean).map((p,i)=>{const m=/^(ps')?([a-z]+)\.?(\?)?$/.exec(p.trim()),n=m&&TEXT[lang].cs_c[m[2]];
+  return !n?(i?' / ':'')+p:(i?m[1]?', ':t('cs_or'):'')+(m[1]?t('cs_ps'):'')+n+(m[3]?' (?)':'')}).join('');
+const crystalOf=s=>vari(s)?.cs||main(s).cs||'';
+// TL when the specimen comes from a type locality of its mineral or variety, FRL for the first recorded occurrence.
+const typePlaces=(s,k)=>[...new Set([...(vari(s)?.[k]||[]),...(main(s)[k]||[])])].filter(i=>LOC.has(i));
+const typeFlag=s=>{const l=LOC.get(s.loc);if(!l)return '';const at=k=>typePlaces(s,k).some(i=>i===s.loc||samePlace(LOC.get(i),l));return at('tl')?'TL':at('fr')?'FRL':''};
 const pname=(col,id)=>rows[col].get(id)?.name||'';
 const formula=formulaHTML;
 
@@ -143,13 +151,14 @@ function searchList(kind,q,limit){
     else if(n===f)r=0;else if(n.startsWith(f))r=1;else if(n.includes(' '+f)||n.includes('-'+f))r=2;else if(n.includes(f))r=3;
     else if(kind==='localities'&&(fold(x.full).includes(f)||fold(country(x.cc)).includes(f)))r=4;
     else if(kind==='minerals'&&x.strunz&&x.strunz.toLowerCase().startsWith(f))r=4;
+    if(f&&x.also&&fold(x.also)===f)r=0;
     if(f&&x.code&&fold(x.code).startsWith(f))r=Math.min(r,fold(x.code)===f?0:1);
     if(r<9)hit.push([r+(x.parent?.1:0)+(x.group?.3:0)+(f?Math.min(n.length,50)/100:0),x]);
   }
   if(!COLSET[kind]||f)hit.sort((a,b)=>a[0]-b[0]||cmp(a[1].name,b[1].name));
   return {total:hit.length,items:hit.slice(0,limit).map(h=>h[1]),exact:hit.some(h=>fold(h[1].name)===f)};
 }
-const sub=(kind,x)=>kind==='localities'?x.full||country(x.cc):kind==='minerals'||kind==='mains'?[x.parent?t('variety',{m:mname(x.parent)}):'',x.group?t('group'):'',x.strunz].filter(Boolean).join(', '):x.code?[x.code,x.limits,x.out?t('out_s'):''].filter(Boolean).join(', '):'';
+const sub=(kind,x)=>kind==='localities'?x.full||country(x.cc):kind==='minerals'||kind==='mains'?[x.parent?t('variety',{m:mname(x.parent)}):'',x.group?t('group'):'',x.strunz].filter(Boolean).join(', '):x.code?[x.code,x.also?t('also',{c:x.also}):'',x.limits,x.out?t('out_s'):''].filter(Boolean).join(', '):'';
 const subH=(kind,x)=>[esc(sub(kind,x)),x.formula?formula(x.formula):''].filter(Boolean).join(' · ');
 
 /* ---------- search box with suggestions ---------- */
@@ -261,7 +270,7 @@ function filtered(){
     if(F.status==='in'?isOut(s):F.status!=='all'&&s.status!==F.status)continue;
     if(F.cls&&cls(strunz(s))!==F.cls)continue;
     const l=LOC.get(s.loc);if(F.cc&&l?.cc!==F.cc)continue;
-    if(words.length){const h=fold([title(s),mname(s.m),tag(s),'#'+s.nr,l?.name,l?.full,country(l?.cc),...(s.comp||[]).map(mname),s.label,s.notes,s.minid,pname('people',s.owner),pname('shops',s.place)].join(' '));if(!words.every(w=>h.includes(w)))continue}
+    if(words.length){const h=fold([title(s),mname(s.m),tag(s),'#'+s.nr,l?.name,l?.full,country(l?.cc),...(s.comp||[]).map(mname),s.label,s.notes,s.form,s.minid,pname('people',s.owner),pname('shops',s.place)].join(' '));if(!words.every(w=>h.includes(w)))continue}
     out.push([id,s]);
   }
   const k={new:(a,b)=>b[1].nr-a[1].nr,name:(a,b)=>cmp(title(a[1]),title(b[1]))||a[1].n-b[1].n,strunz:(a,b)=>cmp(tag(a[1]),tag(b[1])),
@@ -299,15 +308,16 @@ const minidOk=x=>/^[A-Z0-9]{3}-[A-Z0-9]{3}$/.test(x||'');
 function viewOne(id){
   const s=rows.specimens.get(id);
   if(!s){$('#main').innerHTML=`<a href="#collection">${esc(t('back'))}</a><p class="wait">${esc(t(ready?'notfound':'loading'))}</p>`;return}
-  const l=LOC.get(s.loc),v=vari(s),m=main(s),z=strunz(s),f=(v&&v.formula)||m.formula;
+  const l=LOC.get(s.loc),v=vari(s),m=main(s),z=strunz(s),f=(v&&v.formula)||m.formula,flag=typeFlag(s),places=k=>typePlaces(s,k).map(i=>LOC.get(i).full||LOC.get(i).name).join('\n');
   const money=s.value!=null&&s.value!==''?Number(s.value).toLocaleString(lang==='nl'?'nl-BE':'en-GB',{minimumFractionDigits:2,maximumFractionDigits:2})+' '+s.cur:'';
   const facts=[['number',s.nr],['mineralno',s.n],['cls',m.unknown?'':t('cls_c')&&code('cls',cls(z))],['strunz',z],['formula',f?formula(f)+(v&&!v.formula?` (${esc(t('formula_of',{m:m.name}))})`:''):'',1],
+    ['cs',crystal(crystalOf(s))],['form',s.form],['typeloc',[places('tl'),flag==='TL'?t('is_TL'):''].filter(Boolean).join('\n')],['firstrec',[places('fr'),flag==='FRL'?t('is_FRL'):''].filter(Boolean).join('\n')],
     ['found',s.found],['src',s.src&&s.src!=='?'?code('src',s.src):''],['owner',pname('people',s.owner)],['place',pname('shops',s.place)],['got',s.got],['value',money],
     ['size',s.size&&s.size!=='?'?[codeLabel(codeItem('size',s.size)),codeItem('size',s.size).limits].filter(Boolean).join(', '):''],['status',code('status',s.status)],['notes',s.notes],
     ['labels',['oldLabels','print'].filter(k=>s[k]).map(k=>t(k)).join('\n')],
     ['minid',minidOk(s.minid)?`${esc(s.minid)} · <a href="https://www.mindat.org/${esc(s.minid)}" target="_blank" rel="noopener">${esc(t('on_mindat'))}</a>`:'',1]];
   $('#main').innerHTML=`<a class="bk" href="#collection">${esc(t('back'))}</a><div class="det"><div><div class="stage">${mainPhoto(s)?`<button type="button" class="big" data-act="zoom" data-p="${esc(mainPhoto(s).i)}" aria-label="${esc(t('p_open'))}"><img data-b="${src(mainPhoto(s))}" data-c="${cls(z)}" alt="${esc(title(s))}"></button>`:gem(cls(z))}
-  <div class="label"><div class="no"><span>${esc(tag(s))}</span><span>#${esc(s.nr)}</span></div><h1>${esc(title(s))}</h1>${v?`<p>${esc(t('variety',{m:mname(s.m)}))}</p>`:''}${(v||m).formula?`<p>${formula((v||m).formula)}</p>`:''}${s.comp?.length?`<p>+ ${esc(s.comp.map(mname).join(', '))}</p>`:''}${l?`<p class="loc">${esc(l.full||l.name)}</p>`:''}${s.label?`<p>${esc(s.label)}</p>`:''}</div></div><div class="pbox" id="ph" data-k="s:${esc(id)}"></div></div>
+  <div class="label"><div class="no"><span>${esc(tag(s))}${flag?` <abbr title="${esc(t('is_'+flag))}">${flag}</abbr>`:''}</span><span>#${esc(s.nr)}</span></div><h1>${esc(title(s))}</h1>${v?`<p>${esc(t('variety',{m:mname(s.m)}))}</p>`:''}${(v||m).formula?`<p>${formula((v||m).formula)}</p>`:''}${s.comp?.length?`<p>+ ${esc(s.comp.map(mname).join(', '))}</p>`:''}${l?`<p class="loc">${esc(l.full||l.name)}</p>`:''}${s.label?`<p>${esc(s.label)}</p>`:''}</div></div><div class="pbox" id="ph" data-k="s:${esc(id)}"></div></div>
   <div>${PH?'':`<div class="row" style="margin-bottom:12px"><a class="btn add" href="#edit-${esc(id)}">${esc(t('edit'))}</a><button type="button" class="b" data-act="again" data-id="${esc(id)}">${esc(t('again'))}</button><button type="button" class="b" data-act="lbone" data-id="${esc(id)}">${esc(t('lb_print'))}</button><button type="button" class="b bad" data-act="del" data-id="${esc(id)}">${esc(t('del'))}</button></div>`}
   <dl class="facts">${facts.filter(x=>x[1]!==''&&x[1]!=null).map(([k,x,raw])=>`<dt>${esc(t(k))}</dt><dd>${raw?x:esc(x)}</dd>`).join('')}</dl></div></div>`;
   drawPhotos();
@@ -316,7 +326,7 @@ function viewOne(id){
 /* ---------- form ---------- */
 const drafts={};                      // unsaved entries, kept while you look elsewhere in the app
 let key=null;                         // which draft is on screen
-const blank=()=>({m:'',v:'',loc:'',status:'H',src:'',found:'',owner:'',place:'',got:'',value:'',cur:'EUR',size:'',comp:[],label:'',notes:'',minid:'',oldLabels:false,print:true,photos:[],main:'',qty:'1'});
+const blank=()=>({m:'',v:'',loc:'',status:'H',src:'',found:'',owner:'',place:'',got:'',value:'',cur:'EUR',size:'',form:'',comp:[],label:'',notes:'',minid:'',oldLabels:false,print:true,photos:[],main:'',qty:'1'});
 const toDraft=s=>({...blank(),...structuredClone(s),src:s.src==='?'?'':s.src,size:s.size==='?'?'':s.size,value:s.value==null?'':String(s.value).replace('.',lang==='nl'?',':'.')});
 let saving=false;
 function viewForm(id){
@@ -331,7 +341,7 @@ function viewForm(id){
   <fieldset><legend>${esc(t('sec1'))}</legend>${field('d-m','mineral',slot('m'),'mineral_h',1)}${field('d-comp','companions',slot('comp'),'companions_h',1)}${id?'':field('d-qty','qty',inp('qty','inputmode="numeric" maxlength="3"'),'qty_h',1)}</fieldset>
   <fieldset><legend>${esc(t('sec2'))}</legend>${field('d-loc','loc',slot('loc'),'',1)}${field('d-found','found',inp('found','inputmode="numeric" maxlength="4"'))}</fieldset>
   <fieldset><legend>${esc(t('sec3'))}</legend>${field('d-src','src',sel('src','src'))}${field('d-got','got',inp('got','inputmode="numeric" maxlength="4"'))}${field('d-owner','owner',slot('owner'),'owner_h')}${field('d-place','place',slot('place'),'place_h')}${field('d-value','value',inp('value','inputmode="decimal"'))}${field('d-cur','cur',sel('cur','cur'))}</fieldset>
-  <fieldset><legend>${esc(t('sec4'))}</legend>${field('d-size','size',sel('size','size'))}${field('d-status','status',sel('status','status'))}${field('d-label','label',inp('label'),'',1)}${field('d-notes','notes',`<textarea id="d-notes" data-d="notes">${esc(d.notes)}</textarea>`,'',1)}${field('d-minid','minid',inp('minid','maxlength="7" autocapitalize="characters"'),'minid_h',1)}<div class="f w">${chk('oldLabels')}${chk('print')}</div></fieldset>
+  <fieldset><legend>${esc(t('sec4'))}</legend>${field('d-size','size',sel('size','size'))}${field('d-status','status',sel('status','status'))}${field('d-form','form',inp('form'),'form_h',1)}${field('d-label','label',inp('label'),'',1)}${field('d-notes','notes',`<textarea id="d-notes" data-d="notes">${esc(d.notes)}</textarea>`,'',1)}${field('d-minid','minid',inp('minid','maxlength="7" autocapitalize="characters"'),'minid_h',1)}<div class="f w">${chk('oldLabels')}${chk('print')}</div></fieldset>
   <div class="pbox" id="ph" data-k="${id?'s:'+esc(id):'d:new'}"></div>
   <p class="err" id="e-save" role="alert" hidden></p><div class="act"><button class="b pri" id="save">${esc(t('save'))}</button><button type="button" class="b" data-act="cancel">${esc(t('cancel'))}</button></div></form>`;
   ['m','comp','loc','owner','place'].forEach(k=>slotDraw(k));
@@ -379,7 +389,7 @@ async function saveForm(){
   try{
     if(!ready)throw new Error('not loaded');
     const isNew=k0==='new',old=isNew?null:rows.specimens.get(k0),id=isNew?newId('s'):k0;
-    const s={m:d.m,v:d.v,loc:d.loc,status:d.status,src:d.src||'?',found:d.found,owner:d.owner,place:d.place,got:d.got,value:val===''?null:+val,cur:d.cur,size:d.size||'?',comp:[...d.comp],label:d.label.trim(),notes:d.notes.trim(),minid:d.minid,oldLabels:!!d.oldLabels,print:!!d.print};
+    const s={m:d.m,v:d.v,loc:d.loc,status:d.status,src:d.src||'?',found:d.found,owner:d.owner,place:d.place,got:d.got,value:val===''?null:+val,cur:d.cur,size:d.size||'?',form:d.form.trim(),comp:[...d.comp],label:d.label.trim(),notes:d.notes.trim(),minid:d.minid,oldLabels:!!d.oldLabels,print:!!d.print};
     if(!old){ // one record for each piece, with consecutive numbers that are set aside first
       const nr=await highest('_all'),n=await highest(s.m),made=[];await remember('_all',nr+qty);await remember(s.m,n+qty);
       for(let i=0;i<qty;i++){
@@ -414,7 +424,7 @@ try{Object.assign(LB.shift,JSON.parse(mem.get('min.shift')||'{}'));
 let measure=null;
 function labelText(s){
   const v=vari(s),m=main(s),l=LOC.get(s.loc),known=l&&!(l.cc==='XX'||fold(l.name)==='unknown');
-  return {name:title(s),tag:tag(s),short:known?l.name+', '+l.cc:'',formula:(v||m).formula?formula((v||m).formula):'',full:known?l.full||l.name:'',text:s.label};
+  return {name:title(s),tag:[tag(s),typeFlag(s)].filter(Boolean).join(' '),short:known?l.name+', '+l.cc:'',formula:(v||m).formula?formula((v||m).formula):'',full:known?l.full||l.name:'',text:s.label};
 }
 const byNr=(a,b)=>a[1].nr-b[1].nr;
 function lbList(){const f=fold(LB.q);return [...rows.specimens].filter(([,s])=>(LB.mode==='all'||(s.print&&!isOut(s)))&&(!f||fold([title(s),mname(s.m),tag(s),'#'+s.nr,LOC.get(s.loc)?.full].join(' ')).includes(f))).sort(byNr)}
@@ -484,7 +494,7 @@ function editEntry(kind,id,preset,done){
   ${kind==='localities'?`<div class="src"><a class="btn" id="x-find" target="_blank" rel="noopener" href="${MINDAT}">${esc(t('m_find'))}</a><p class="hint">${esc(t('m_find_h'))}</p>
   ${field('x-paste','m_paste',`<div class="two"><input id="x-paste" autocomplete="off"><button type="button" class="b" id="x-fill">${esc(t('m_fill'))}</button></div>`,'m_paste_h')}<p class="hint" id="x-msg" role="status"></p></div>`:''}
   ${field('x-name',kind==='localities'?'shortname':'name',inp('name',x.name))}
-  ${kind==='minerals'?`${id?'':`<label class="chk"><input type="checkbox" id="x-isvar">${esc(t('isvar'))}</label>`}<div id="x-pw"${parent?'':' hidden'}>${field('x-parent','parent','<div id="x-pbox"></div>')}</div>${field('x-strunz','strunz',inp('strunz',x.strunz))}${field('x-formula','formula',inp('formula',x.formula)+'<p class="pre" id="x-fp" aria-live="polite"></p>')}`:''}
+  ${kind==='minerals'?`${id?'':`<label class="chk"><input type="checkbox" id="x-isvar">${esc(t('isvar'))}</label>`}<div id="x-pw"${parent?'':' hidden'}>${field('x-parent','parent','<div id="x-pbox"></div>')}</div>${field('x-strunz','strunz',inp('strunz',x.strunz))}${field('x-formula','formula',inp('formula',x.formula)+'<p class="pre" id="x-fp" aria-live="polite"></p>')}${field('x-cs','cs',`<select id="x-cs">${opts([['',t('choose')],...[...new Set([...Object.keys(TEXT.en.cs_c).map(k=>k+'.'),x.cs].filter(Boolean))].map(k=>[k,crystal(k)])],x.cs||'')}</select>`)}${field('x-tl','typeloc','<div id="x-tlb"></div>','typeloc_h')}${field('x-fr','firstrec','<div id="x-frb"></div>','firstrec_h')}`:''}
   ${kind==='localities'?field('x-cc','country',`<select id="x-cc">${opts([['',t('choose')],...COUNTRIES.map(c=>[c[0],country(c[0])]).sort((a,b)=>cmp(a[1],b[1]))],x.cc||'')}</select>`)+field('x-full','fulldesc',`<textarea id="x-full">${esc(x.full)}</textarea>`,'fulldesc_h'):''}
   <p class="err" id="e-xsave" role="alert" hidden></p>
   <div class="row"><button class="b pri">${esc(t('save'))}</button><button type="button" class="b" data-act="close">${esc(t('cancel'))}</button>${own?`<button type="button" class="b bad" id="x-del"${n||kids?' disabled':''}>${esc(t('del'))}</button>`:''}</div>${own&&(n||kids)?`<p class="hint">${esc(t('inuse'))}</p>`:''}</form>`;
@@ -492,9 +502,15 @@ function editEntry(kind,id,preset,done){
     if(parent){b.className='';b.innerHTML=`<div class="picked"><span>${esc(mname(parent))}</span><button type="button" class="x">${esc(t('change'))}</button></div>`;$('.x',b).onclick=()=>{parent='';drawParent();focusSoon('x-parent')}}
     else combo(b,{id:'x-parent',kind:'mains',pick:m=>{parent=m.id;if(!$('#x-strunz').value)$('#x-strunz').value=m.strunz||'';drawParent()}})};
   drawParent();
+  const at={tl:[...(x.tl||[])],fr:[...(x.fr||[])]};
+  const drawAt=(k,max,focus)=>{const b=$('#x-'+k+'b');if(!b)return;b.innerHTML=at[k].map((i,n)=>`<div class="picked"><span>${esc(LOC.get(i)?.name||'?')}<small>${esc(LOC.get(i)?.full||'')}</small></span><button type="button" class="x" data-n="${n}">${esc(t('remove'))}</button></div>`).join('');
+    $$('.x',b).forEach(e=>e.onclick=()=>{at[k].splice(+e.dataset.n,1);drawAt(k,max,1)});
+    if(at[k].length<max){const c=document.createElement('div');b.append(c);combo(c,{id:'x-'+k,kind:'localities',pick:l=>{if(!at[k].includes(l.id))at[k].push(l.id);drawAt(k,max);$('#xf .pri').focus()}})}
+    if(focus)($('#x-'+k)||$('.x',b))?.focus()};
+  drawAt('tl',3);drawAt('fr',1);if(kind==='minerals')dlg.classList.add('tall');
   const fi=$('#x-formula');if(fi){fi.oninput=()=>{$('#x-fp').innerHTML=formula(fi.value)};fi.oninput()}
   // Locality: look it up on mindat.org, paste its full name, and take the three fields from it.
-  const pa=$('#x-paste');let used='';dlg.classList.toggle('tall',!!pa);
+  const pa=$('#x-paste');let used='';if(pa)dlg.classList.add('tall');
   const fill=()=>{const r=parseLocality(pa.value);used=pa.value;if(!r)return;
     $('#x-name').value=r.name;$('#x-full').value=r.full;$('#x-cc').value=r.cc;link();
     ['x-name','x-full','x-cc'].forEach(f=>showErr(f,''));$('#x-msg').textContent=t(r.cc?'m_done':'m_nocc');(r.cc?$('#xf .pri'):$('#x-cc')).focus()};
@@ -509,7 +525,7 @@ function editEntry(kind,id,preset,done){
     const same=[...(kind==='minerals'?MIN:kind==='localities'?LOC:rows[kind])].some(([i,o])=>i!==id&&!o.unknown&&fold(o.name)===fold(name)&&(kind!=='localities'||fold(o.full||'')===fold(g('full'))));
     need('x-name',name?'e_dup':'e_name',name&&(!same||(id&&name===x.name)));
     let doc={name};
-    if(kind==='minerals'){const isv=!!x.parent||iv?.checked;need('x-parent','e_parent',!isv||parent);need('x-strunz','e_strunz',!g('strunz')||g('strunz')===(x.strunz||'')||/^[1-9]\/[A-Z]\.\d\d-\d+$/.test(g('strunz')));doc={name,strunz:g('strunz'),formula:g('formula'),...(isv?{parent}:{})}}
+    if(kind==='minerals'){const isv=!!x.parent||iv?.checked;need('x-parent','e_parent',!isv||parent);need('x-strunz','e_strunz',!g('strunz')||g('strunz')===(x.strunz||'')||/^[1-9]\/[A-Z]\.\d\d-\d+$/.test(g('strunz')));doc={name,strunz:g('strunz'),formula:g('formula'),cs:g('cs'),tl:at.tl,fr:at.fr,...(isv?{parent}:{})}}
     if(kind==='localities'){need('x-cc','e_country',g('cc'));doc={name,cc:g('cc'),full:g('full')||name+', '+(CN.get(g('cc'))||'')}}
     if(!ok)return;busy=true;
     const nid=id||newId('u');
@@ -542,10 +558,10 @@ function editCode(kind,id){
 
 /* ---------- Excel download, with the workbook's own column names ---------- */
 async function csv(){
-  const H=['specimen_counter','mineral_main','mineral_variety','mineral_number','strunz_nr','strunzcode','Locality_code','locality_description','country_code','source','year_found','source_owner','source_location','aquisition_year','old_labels','specimen_value','currency_code','size_class','status_code','companion1','companion2','companion3','companion4','companion5','description_label','description_other','MinID','print'];
+  const H=['specimen_counter','mineral_main','mineral_variety','mineral_number','strunz_nr','strunzcode','Locality_code','locality_description','country_code','source','year_found','source_owner','source_location','aquisition_year','old_labels','specimen_value','currency_code','size_class','crystal_class','crystal_form','TL','status_code','companion1','companion2','companion3','companion4','companion5','description_label','description_other','MinID','print'];
   const q=x=>{x=String(x??'');return /[;"\n\r]/.test(x)?'"'+x.replace(/"/g,'""')+'"':x};
   const L=[...rows.specimens.values()].sort((a,b)=>a.nr-b.nr).map(s=>{const l=LOC.get(s.loc);
-    return [s.nr,main(s).unknown?'unknown':main(s).name,vari(s)?.name,s.n,tag(s),strunz(s),l?.name,l?.full,l?.cc,codeItem('src',s.src).code,s.found,pname('people',s.owner),pname('shops',s.place),s.got,+!!s.oldLabels,s.value==null?'':String(s.value).replace('.',','),s.value==null?'':s.cur,codeItem('size',s.size).code,codeItem('status',s.status).code,...[0,1,2,3,4].map(i=>MIN.get(s.comp?.[i])?.name),s.label,s.notes,s.minid,+!!s.print].map(q).join(';')});
+    return [s.nr,main(s).unknown?'unknown':main(s).name,vari(s)?.name,s.n,tag(s),strunz(s),l?.name,l?.full,l?.cc,codeItem('src',s.src).code,s.found,pname('people',s.owner),pname('shops',s.place),s.got,+!!s.oldLabels,s.value==null?'':String(s.value).replace('.',','),s.value==null?'':s.cur,codeItem('size',s.size).code,crystalOf(s),s.form,typeFlag(s),codeItem('status',s.status).code,...[0,1,2,3,4].map(i=>MIN.get(s.comp?.[i])?.name),s.label,s.notes,s.minid,+!!s.print].map(q).join(';')});
   const data='\ufeff'+[H.join(';'),...L].join('\r\n'),filename='mineral-collection.csv';
   await deliver(new Blob([data],{type:'text/csv'}),filename);
 }
