@@ -4,7 +4,7 @@ const $=(s,r=document)=>r.querySelector(s), $$=(s,r=document)=>[...r.querySelect
 const esc=x=>String(x??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
 const fold=x=>String(x??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
 const mem={get(k){try{return localStorage.getItem(k)}catch{return null}},set(k,v){try{localStorage.setItem(k,v)}catch{}}};
-const newId=p=>p+Date.now().toString(36)+Math.random().toString(36).slice(2,7);
+let made=0;const newId=p=>p+Date.now().toString(36)+(made++).toString(36).padStart(4,'0')+Math.random().toString(36).slice(2,7).padEnd(5,'0'); // the counter keeps thousands of ids made in one moment apart
 
 /* ---------- language ---------- */
 let lang=mem.get('min.lang')||(/^nl/i.test(navigator.language)?'nl':'en');
