@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Mineral collection</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; object-src 'none'; base-uri 'none'">
+<meta name="description" content="Keep your mineral collection on your phone. Works without internet, in English and Dutch.">
+<meta name="theme-color" content="#6b1231">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Minerals">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="stylesheet" href="app.css">
+<link rel="stylesheet" href="mobile.css">
+</head>
+<body>
+<header><div class="in"><a class="ttl" href="#collection" data-t="title">Mineral collection</a></div></header>
+<p id="update" hidden><span data-t="up_p"></span> <button type="button" class="b" data-act="update" data-t="up_btn"></button></p>
+<p id="note" role="status" hidden></p>
+<main id="main"><p class="wait">Loading / Laden…</p></main>
+<nav class="tabbar">
+  <a href="#collection"><svg viewBox="0 0 24 24"><path d="M12 3 20 9 12 21 4 9Z M4 9H20 M9 9 12 21 15 9 12 3Z"/></svg><span data-t="navCollection"></span></a>
+  <a href="#labels"><svg viewBox="0 0 24 24"><path d="M4 4H12L20 12 12 20 4 12Z M8 8H8.01"/></svg><span data-t="navLabels"></span></a>
+  <a href="#add" class="plus"><svg viewBox="0 0 24 24"><path d="M12 5V19 M5 12H19"/></svg><span data-t="navAdd"></span></a>
+  <a href="#lists"><svg viewBox="0 0 24 24"><path d="M8 6H20 M8 12H20 M8 18H20 M4 6H4.01 M4 12H4.01 M4 18H4.01"/></svg><span data-t="navLists"></span></a>
+  <a href="#more"><svg viewBox="0 0 24 24"><path d="M5 12H5.01 M12 12H12.01 M19 12H19.01"/></svg><span data-t="navMore"></span></a>
+</nav>
+<div id="toast" role="status"></div>
+<dialog id="dlg"></dialog>
+<script src="data.js"></script>
+<script src="currency.js"></script>
+<script src="formula.js"></script>
+<script src="locality.js"></script>
+<script src="text.js"></script>
+<script src="text-mobile.js"></script>
+<script src="labels.js"></script>
+<script src="store.js"></script>
+<script src="zip.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
