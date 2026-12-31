@@ -85,12 +85,13 @@ function curOpts(sel){
 const baseMin=new Map(), mainByName=new Map();
 for(const [id,name,variety,strunz,formula,group] of MINERALS)if(!variety){baseMin.set(id,{id,name,strunz,formula,group});if(!mainByName.has(name))mainByName.set(name,id)}
 for(const [id,name,variety,strunz,formula,group] of MINERALS)if(variety)baseMin.set(id,{id,name:variety,parent:mainByName.get(name),strunz,formula,group});
+for(const [id,cs] of CRYSTAL)if(baseMin.has(id))baseMin.get(id).cs=cs;
 for(const [id,tl,fr] of TYPELOC)if(baseMin.has(id))Object.assign(baseMin.get(id),{tl,fr:fr||[]});
 const baseLoc=new Map(LOCALITIES.map(([id,name,cc,full])=>[id,{id,name,cc,full}]));
 let MIN,LOC;
 function rebuild(){
   MIN=new Map(baseMin);MIN.set('unknown',{id:'unknown',name:'',unknown:1,strunz:'',formula:''});
-  for(const [id,d] of rows.minerals){const b=baseMin.get(id);MIN.set(id,{group:b?.group,tl:b?.tl,fr:b?.fr,...d,id})};
+  for(const [id,d] of rows.minerals){const b=baseMin.get(id);MIN.set(id,{group:b?.group,cs:b?.cs,tl:b?.tl,fr:b?.fr,...d,id})};
   LOC=new Map(baseLoc);
   for(const [id,d] of rows.localities)LOC.set(id,{...d,id});
 }
