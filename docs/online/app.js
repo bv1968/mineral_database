@@ -263,7 +263,7 @@ function filtered(){
 }
 function viewCollection(){
   const sel=(id,l,o)=>`<select id="f-${id}" data-f="${id}" aria-label="${esc(t(l))}">${o}</select>`;
-  $('#main').innerHTML=`<div id="top"></div><div class="row sp"><h1>${esc(t('navCollection'))}</h1>${PH?'':`<button type="button" class="b" data-act="csv" id="csv">${esc(t('csv'))}</button>`}</div>
+  $('#main').innerHTML=`<div id="top"></div><div class="row sp"><h1>${esc(t('navCollection'))}</h1>${PH?'':`<div class="row"><a class="btn" id="imp" href="#import">${esc(t('im_btn'))}</a><button type="button" class="b" data-act="csv" id="csv">${esc(t('csv'))}</button></div>`}</div>
   <div class="bar" id="bar"><input class="q" id="f-q" data-f="q" type="search" value="${esc(F.q)}" placeholder="${esc(t('search'))}" aria-label="${esc(t('search'))}">
   ${PH?`<details class="flt"${F.status!=='in'||F.cls||F.cc?' open':''}><summary>${esc(t('flt'))}</summary><div>`:''}${sel('status','status_l',opts([['in',t('f_in')],...codeItems('status').map(x=>[x.id,x.name]),['all',t('f_all')]],F.status))}
   ${sel('cls','class_l',opts([['',t('all_class')],...Object.entries(TEXT[lang].cls_c).sort((a,b)=>(+a[0]||10)-(+b[0]||10))],F.cls))}
@@ -277,7 +277,7 @@ function drawResults(){
   $('#bar').hidden=!total;if($('#csv'))$('#csv').hidden=!total;
   if(!ready){$('#res').innerHTML=`<p class="wait">${esc(t('loading'))}</p>`;return}
   $('#top').innerHTML=!PH&&pending()>=10?`<div class="nag"><span>${esc(t('bk_nag',{n:pending()}))}</span><a href="#account">${esc(t('bk_go'))}</a></div>`:'';
-  if(!total){$('#res').innerHTML=`<div class="empty">${gem('5')}<h2>${esc(t('empty_h'))}</h2>${PH?`<p>${esc(t('ph_empty'))}</p>`:`<p>${esc(t('empty_p'))}</p><a class="btn add" href="#add">${esc(t('add'))}</a>`}</div>`;return}
+  if(!total){$('#res').innerHTML=`<div class="empty">${gem('5')}<h2>${esc(t('empty_h'))}</h2>${PH?`<p>${esc(t('ph_empty'))}</p>`:`<p>${esc(t('empty_p'))}</p><div class="row" style="justify-content:center"><a class="btn add" href="#add">${esc(t('add'))}</a><a class="btn" href="#import">${esc(t('im_btn'))}</a></div>`}</div>`;return}
   const ccs=[...new Set([...rows.specimens.values()].map(s=>LOC.get(s.loc)?.cc).filter(Boolean))].map(c=>[c,country(c)]).sort((a,b)=>cmp(a[1],b[1]));
   const html=`<select id="f-cc" data-f="cc" aria-label="${esc(t('country_l'))}">${opts([['',t('all_country')],...ccs],F.cc)}</select>`,box=$('#ccbox');
   if(box.dataset.h!==html){box.innerHTML=html;box.dataset.h=html}
@@ -652,20 +652,36 @@ async function restore(){
   $('#dlg').close();toast(t('rs_done',{n})+(miss?'. '+t('rs_miss',{n:miss}):''));go('collection');
 }
 
+/* ---------- loading from Excel: the work is done in import.js ---------- */
+// Saves [collection, id, record] items in groups and takes each group off the list once it is stored, so that a stopped load can go on.
+let bulk=false;
+async function saveMany(list,step){
+  if(!me||!ready)throw new Error('signed out');
+  bulk=true;
+  try{while(list.length){const part=list.slice(0,200);await REMOTE.setMany(part.map(([c,id,x])=>[c+'/'+id,x]));
+    for(const [c,id,x] of part){holder(c).set(id,x);if(c==='specimens')when.set(id,Date.now())}list.splice(0,part.length);step()}}
+  finally{bulk=false;rebuild()}
+}
+const usedNumbers=async()=>{await sync();return new Map([...nums].map(([k,x])=>[k,x.last]))};
+const importer=importPage({t,esc,$,newId,numbers:usedNumbers,save:saveMany,can:()=>ready&&!!me,finished:()=>{LB.sel=null;F={...F0}},
+  data:()=>({rows,MIN,LOC,baseMin,baseLoc,CN,CUR,codeItems,lang,fold,newId}),
+  describe:(s,add)=>{const m=i=>add.minerals.find(x=>x.id===i)?.doc||MIN.get(i)||{},l=add.localities.find(x=>x.id===s.loc)?.doc||LOC.get(s.loc),z=(s.v&&m(s.v).strunz)||m(s.m).strunz;
+    return [s.m==='unknown'?t('unknown'):m(s.v||s.m).name,(z||'–')+'_'+s.n+' (#'+s.nr+')',l?.name].filter(Boolean).join(', ')}});
+
 /* ---------- routing and events ---------- */
 function chrome(){
   document.documentElement.lang=lang;
   $$('[data-t]').forEach(e=>e.textContent=t(e.dataset.t));
   $$('.lang button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.v===lang));
   const h=location.hash.slice(1);
-  $$('nav a').forEach(a=>{const on=a.hash!=='#collection'?h.startsWith(a.hash.slice(1)):!h.startsWith('l')&&h!=='account'&&h!=='add'&&!h.startsWith('edit-');on?a.setAttribute('aria-current','page'):a.removeAttribute('aria-current')});
+  $$('nav a').forEach(a=>{const on=a.hash!=='#collection'?h.startsWith(a.hash.slice(1)):!h.startsWith('l')&&h!=='account'&&h!=='add'&&h!=='import'&&!h.startsWith('edit-');on?a.setAttribute('aria-current','page'):a.removeAttribute('aria-current')});
   if($('#note').dataset.k)note($('#note').dataset.k);
 }
 let lastHash=null;
 function route(){
   if(upd&&!busy())return location.reload();
   const h=location.hash.slice(1);chrome();$('#foot').hidden=true;key=null;if(!me){if(began)viewLogin();return}
-  document.documentElement.classList.remove('out');foot();const isCol=x=>!/^(s-|add$|edit-|labels$|lists|account$)/.test(x||'');
+  document.documentElement.classList.remove('out');foot();const isCol=x=>!/^(s-|add$|edit-|labels$|import$|lists|account$)/.test(x||'');
   if(PH&&!isCol(h)&&!h.startsWith('s-')&&h!=='account')return go(h.startsWith('edit-')?'s-'+h.slice(5):'collection');
   if(PH&&lastHash!==null&&isCol(lastHash)&&!isCol(h))colY=scrollY;
   if(h==='add')viewForm();
@@ -673,13 +689,14 @@ function route(){
   else if(h.startsWith('s-'))viewOne(h.slice(2));
   else if(h==='labels')viewLabels();
   else if(h==='account')viewAccount();
+  else if(h==='import')importer.view();
   else if(h.startsWith('lists')){const k=h.slice(6);viewLists(LISTS.includes(k)?k:'minerals')}
   else viewCollection();
   if(lastHash!==null&&lastHash!==h)scrollTo(0,PH&&isCol(h)?colY:0);
   lastHash=h;
 }
 // Data changed (also from another device): refresh what is shown, but never a form that is being filled in.
-function refresh(){if(!me)return;const h=location.hash.slice(1);if(key&&(h==='add'||drafts[key]))return drawPhotos();if(h.startsWith('s-')||h.startsWith('edit-'))route();else if(h.startsWith('lists'))drawList();else if(h==='labels'){if(LB.sel){lbDrawList();lbDraw()}else viewLabels()}else drawResults()}
+function refresh(){if(!me)return;const h=location.hash.slice(1);if(key&&(h==='add'||drafts[key]))return drawPhotos();if(h.startsWith('s-')||h.startsWith('edit-'))route();else if(h.startsWith('lists'))drawList();else if(h==='import')importer.draw();else if(h==='labels'){if(LB.sel){lbDrawList();lbDraw()}else viewLabels()}else drawResults()}
 
 addEventListener('hashchange',()=>{if($('#dlg').open)$('#dlg').close();LQ='';route()});
 document.addEventListener('submit',e=>{e.preventDefault();const f=e.target.id;if(f==='form')saveForm();else if(f==='lf')login();else if(f==='pf')newPassword()});
@@ -752,7 +769,7 @@ addEventListener('online',look);
 
 // A new version of the app reaches everybody by itself: the page reloads when nothing is being filled in or uploaded.
 let upd=false;
-const busy=()=>Object.keys(drafts).length>0||saving||[...jobs.values()].some(j=>j.on)||bk?.state==='busy'||$('#dlg').open||!!$('#lf')&&!!$('#l-pw').value;
+const busy=()=>Object.keys(drafts).length>0||bulk||location.hash==='#import'||saving||[...jobs.values()].some(j=>j.on)||bk?.state==='busy'||$('#dlg').open||!!$('#lf')&&!!$('#l-pw').value;
 async function newer(){
   if(document.hidden||upd)return;
   const [at,old]=(mem.get('min.tried')||'').split(' '),tried=Date.now()-at<5e5?old:'';

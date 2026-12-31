@@ -25,6 +25,7 @@ window.REMOTE={
   },
   async get(path){const p=parts(path);return ok(await sb.from('records').select('data').eq('col',p.col).eq('id',p.id).maybeSingle())?.data||null},
   async set(path,data){ok(await sb.from('records').upsert({user_id:uid,...parts(path),data}))},
+  async setMany(list){ok(await sb.from('records').upsert(list.map(([k,data])=>({user_id:uid,...parts(k),data}))))},
   async patch(path,data){const p=parts(path);if(!ok(await sb.rpc('patch_record',{p_col:p.col,p_id:p.id,p_data:data})))throw new Error('gone')},
   async del(path){const p=parts(path);ok(await sb.from('records').delete().eq('col',p.col).eq('id',p.id))},
   async replace(list){ok(await sb.rpc('replace_records',{p_rows:list.map(([k,data])=>({...parts(k),data}))}))},
