@@ -7,15 +7,20 @@ let uid='';
 const file=id=>`${uid}/${id}.jpg`,shelf=()=>'minerals-photos-'+uid;
 // Photos never change once they are stored, so a copy on the device saves downloading them again.
 const keep=async f=>{try{return 'caches'in window?await f(await caches.open(shelf())):null}catch(e){console.warn(e);return null}};
+// A copy of the records on the device, so that opening the app only fetches what changed. It goes away on signing out.
+const store=(write,f)=>new Promise((yes,no)=>{const r=indexedDB.open('minerals-online',1);r.onupgradeneeded=()=>r.result.createObjectStore('copy');r.onerror=()=>no(r.error);
+  r.onsuccess=()=>{const d=r.result,x=d.transaction('copy',write?'readwrite':'readonly'),q=f(x.objectStore('copy'));x.oncomplete=()=>{d.close();yes(q.result)};x.onabort=x.onerror=()=>{d.close();no(x.error)}}});
 const slot=id=>new URL('photo/'+id,location.href.split('#')[0]).href;
 window.REMOTE={
   ready:!!sb,
   async user(){const {data}=await sb.auth.getSession(),u=data.session?.user;uid=u?.id||'';return u||null},
   async signIn(email,password){const u=ok(await sb.auth.signInWithPassword({email,password})).user;uid=u.id;return u},
-  async signOut(){try{await caches.delete(shelf())}catch{}await sb.auth.signOut({scope:'local'})},
+  async signOut(){try{await caches.delete(shelf())}catch{}try{await store(true,s=>s.clear())}catch{}await sb.auth.signOut({scope:'local'})},
   onSignOut(f){sb.auth.onAuthStateChange(e=>{if(e==='SIGNED_OUT')setTimeout(f)})},
   // The old password is checked first, so someone who finds the app open can't take over the login.
   async password(email,old,next){ok(await sb.auth.signInWithPassword({email,password:old}));ok(await sb.auth.updateUser({password:next}))},
+  async copy(){try{const c=await store(false,s=>s.get(uid));return c?.format===1?c:null}catch(e){console.warn(e);return null}},
+  async keepCopy(c){try{await store(true,s=>s.put({format:1,...c},uid))}catch(e){console.warn(e)}},
   stamp:async()=>ok(await sb.rpc('collection_stamp')),
   async all(since){ // the server gives at most 1000 records at a time
     const out=[];let n;

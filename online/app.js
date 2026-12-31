@@ -42,10 +42,17 @@ let syncing=null;
 const sync=()=>syncing??=(async()=>{
   const st=await REMOTE.stamp();if(st===seen)return false;
   const total=()=>nums.size+COLS.reduce((a,c)=>a+rows[c].size,0);
-  if(since)take(await REMOTE.all(since));
+  // One minute of overlap: something saved elsewhere at the same moment can arrive slightly late.
+  if(since)take(await REMOTE.all(new Date(Date.parse(since)-60000).toISOString()));
   if(!since||total()!==parseInt(st,10))take(await REMOTE.all(),true); // something was deleted elsewhere, or this is the first time
-  seen=st;return true;
+  seen=st;copySoon();return true;
 })().finally(()=>{syncing=null});
+let copyT;
+const copySoon=()=>{clearTimeout(copyT);copyT=setTimeout(()=>{if(me&&ready)REMOTE.keepCopy({since,seen,list:[...COLS.map(c=>[c,rows[c]]),['numbers',nums]].flatMap(([c,m])=>[...m].map(([id,v])=>[c+'/'+id,v,c==='specimens'?when.get(id):0]))})},2000)};
+async function takeCopy(){
+  const c=await REMOTE.copy();if(!c?.since)return;
+  take(c.list,true);since=c.since;seen=c.seen;for(const [k,,at] of c.list)if(k.startsWith('specimens/'))when.set(k.slice(10),at);
+}
 // Highest number ever used. The "numbers" collection remembers it after a specimen is deleted or re-identified.
 async function highest(key){
   await sync();let hi=nums.get(key)?.last||0;
@@ -725,7 +732,7 @@ document.addEventListener('click',async e=>{const cell=e.target.closest('#lb-she
   else if(a==='csv')csv();
   else if(a==='update')location.reload();
   else if(a==='install'){const i=installer;installer=null;await i?.prompt();route()}
-  else if(a==='signout'){b.disabled=true;leaving=true;await REMOTE.signOut();location.hash='';location.reload()}
+  else if(a==='signout'){b.disabled=true;leaving=true;clearTimeout(copyT);await REMOTE.signOut();location.hash='';location.reload()}
   else if(a==='bkmake')makeBackup();
   else if(a==='bksave'){const k=bk;if(await deliver(k.blob,`minerals-backup-${day()}.zip`)){markBackup(k.at);bk={state:'done'};if(location.hash==='#account')viewAccount()}}
   else if(a==='rspick')$('#rs-file').click();
@@ -758,7 +765,7 @@ document.addEventListener('click',async e=>{const cell=e.target.closest('#lb-she
 /* ---------- start ---------- */
 let began=false,was='',leaving=false;  // was: whose collection is in memory
 async function begin(u){
-  me=u;was=u.id;began=true;route();const timer=setTimeout(()=>note('slow'),8000);
+  me=u;was=u.id;began=true;route();await takeCopy();const timer=setTimeout(()=>note('slow'),8000);
   for(;;)try{await sync();break}catch(e){console.warn(e);if(me!==u)return clearTimeout(timer);await new Promise(r=>setTimeout(r,4000))}
   clearTimeout(timer);note('');ready=true;route();
 }
@@ -781,7 +788,7 @@ setInterval(newer,600000);
 
 (async()=>{
   chrome();if(!REMOTE.ready){began=true;return route()}
-  REMOTE.onSignOut(()=>{if(leaving||!me)return;me=null;route()});
+  REMOTE.onSignOut(()=>{if(leaving||!me)return;me=null;clearTimeout(copyT);route()});
   for(;;)try{const u=await REMOTE.user();if(u)return begin(u);began=true;note('');return route()}catch(e){console.warn(e);note('slow');await new Promise(r=>setTimeout(r,4000))}
 })();
 newer();
