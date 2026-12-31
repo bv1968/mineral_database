@@ -1,0 +1,15 @@
+/* On top of app.css: fonts, signing in, account */
+@font-face{font-family:Figtree;font-weight:300 900;font-display:swap;src:url(figtree-latin-ext-wght-normal.woff2) format('woff2');unicode-range:U+0100-02FF,U+1E00-1EFF,U+20A0-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF}
+@font-face{font-family:Figtree;font-weight:300 900;font-display:swap;src:url(figtree-latin-wght-normal.woff2) format('woff2');unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02DC,U+2000-206F,U+20AC,U+2122,U+2212}
+@font-face{font-family:Gabarito;font-weight:600 700;font-display:swap;src:url(gabarito-latin-ext-700-normal.woff2) format('woff2');unicode-range:U+0100-02FF,U+1E00-1EFF}
+@font-face{font-family:Gabarito;font-weight:600 700;font-display:swap;src:url(gabarito-latin-700-normal.woff2) format('woff2');unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02DC,U+2000-206F}
+html{-webkit-text-size-adjust:100%}
+.nag{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 12px;margin:0 0 12px;padding:8px 14px;background:var(--soft);border-radius:10px}
+.more section{padding:20px 0;border-bottom:1px solid var(--line)}.more section p{margin:8px 0 0;max-width:60ch}.more section .row{margin-top:12px}
+header{padding-top:env(safe-area-inset-top)}
+.out header nav,.out header .btn.add{display:none}.out .ttl{margin-right:auto}
+#update{background:var(--acc);color:var(--accink);margin:0;padding:8px 16px;display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:12px;font-weight:500}
+.login{max-width:400px;margin:3vh auto 0}.login>svg{display:block;width:96px;height:96px;margin:0 0 12px}.login form{display:grid;gap:16px;margin-top:20px}.login .hint{margin:0}
+.more form{display:grid;gap:14px;max-width:400px;margin-top:12px}.more form .b{justify-self:start}
+#foot .x{display:inline-flex;align-items:center;text-decoration:none;margin-right:24px}
+.pv img,.big img{background:var(--soft)}.big img{min-height:120px;min-width:120px}.card img{background:var(--line)}
