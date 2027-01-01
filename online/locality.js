@@ -9,7 +9,7 @@ let names;
 function countryCode(text){
   if(!names){names=new Map();const add=(n,c)=>{const f=fold(n);if(f&&!names.has(f))names.set(f,c)};
     for(const [c,n] of COUNTRIES)add(n,c);
-    for(const l of ['en','nl'])try{const d=new Intl.DisplayNames([l],{type:'region',fallback:'none'});for(const [c] of COUNTRIES)try{add(d.of(c),c)}catch{}}catch{}
+    for(const l of ['en','nl','it'])try{const d=new Intl.DisplayNames([l],{type:'region',fallback:'none'});for(const [c] of COUNTRIES)try{add(d.of(c),c)}catch{}}catch{}
     for(const c in ALSO)ALSO[c].forEach(n=>add(n,c))}
   const f=fold(text);return names.get(f)||(f.endsWith('i')?names.get(f.slice(0,-1)):'')||''; // Mindat's small info "i" can stick to the last word
 }
