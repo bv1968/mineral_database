@@ -189,7 +189,7 @@ function combo(box,{id,kind,pick,create}){
 }
 
 /* ---------- photos: files in the private photo store, their ids on the specimen ---------- */
-// A specimen holds photos:[{i: full photo, s: small copy}] and main: the id of the main photo.
+// A specimen holds photos:[{i: photo, s: small copy, f: the whole photo when i is a crop of it}] and main: the id of the main photo.
 const assets={
   async upload(blob){const id=newId('p');await REMOTE.setBlob(id,blob);return {id}},
   async delete(ids){await REMOTE.delBlobs(ids);for(const i of ids)if(urls.has(i)){URL.revokeObjectURL(urls.get(i));urls.delete(i)}}
@@ -206,7 +206,7 @@ new MutationObserver(l=>{for(const m of l)for(const n of m.addedNodes)if(n.nodeT
 const photosOf=s=>(Array.isArray(s?.photos)?s.photos:[]).filter(p=>p&&/^[\w-]+$/.test(p.i));
 const mainPhoto=s=>{const p=photosOf(s);return p.find(x=>x.i===s.main)||p[0]};
 const src=(p,small)=>small&&/^[\w-]+$/.test(p.s||'')?p.s:p.i;
-const erase=async list=>{const ids=list.flatMap(p=>[p.i,p.s]).filter(Boolean);if(ids.length)try{await assets.delete(ids)}catch(e){console.warn(e)}};
+const erase=async list=>{const ids=list.flatMap(p=>[p.i,p.s,p.f]).filter(Boolean);if(ids.length)try{await assets.delete(ids)}catch(e){console.warn(e)}};
 let turn=Promise.resolve();                 // changes to photo lists run one after another
 const inTurn=f=>{const r=turn.then(f);turn=r.catch(()=>{});return r};
 // "s:<id>" is a saved specimen, whose photos are saved at once; "d:new" is the form for a new one, saved with the form.
@@ -220,21 +220,23 @@ const phChange=(k,f)=>inTurn(async()=>{
   if(k==='d:new')Object.assign(h,n);else await patch(k.slice(2),n);
 });
 const jobs=new Map();let armed='';
-async function shrink(file,max,q){
-  const bmp=await createImageBitmap(file,{imageOrientation:'from-image'}),z=Math.min(1,max/Math.max(bmp.width,bmp.height)),c=document.createElement('canvas');
-  c.width=Math.max(1,Math.round(bmp.width*z));c.height=Math.max(1,Math.round(bmp.height*z));
-  const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);x.imageSmoothingQuality='high';x.drawImage(bmp,0,0,c.width,c.height);bmp.close();
+// rect: the part to keep, [left, top, width, height] as fractions of the photo
+async function shrink(file,max,q,rect){
+  const bmp=await createImageBitmap(file,{imageOrientation:'from-image'}),[rx,ry,rw,rh]=rect||[0,0,1,1],W=bmp.width*rw,H=bmp.height*rh,z=Math.min(1,max/Math.max(W,H)),c=document.createElement('canvas');
+  c.width=Math.max(1,Math.round(W*z));c.height=Math.max(1,Math.round(H*z));
+  const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);x.imageSmoothingQuality='high';x.drawImage(bmp,bmp.width*rx,bmp.height*ry,W,H,0,0,c.width,c.height);bmp.close();
   return new Promise((ok,no)=>c.toBlob(b=>b?ok(b):no(new Error('encode')),'image/jpeg',q));
 }
 const send=async blob=>{for(let i=0;;i++)try{return (await assets.upload(blob)).id}catch(e){if(i>1||e?.code)throw e;await new Promise(r=>setTimeout(r,1500))}}; // a phone on the move often loses its connection for a moment
-async function addPhotos(k,files){
+async function addPhotos(k,files,rect){     // rect: crop of a single photo just taken
+  files=files.map(f=>({f,rect}));
   let j=jobs.get(k);
   if(j?.on){j.q.push(...files);j.total+=files.length;return drawPhotos()}
   j={q:[...files],total:files.length,done:0,errs:[],on:true};jobs.set(k,j);const holder=k==='d:new'?drafts.new:null;
   while(j.q.length){
-    const f=j.q.shift();drawPhotos();let full,small;const p={};
-    try{full=await shrink(f,2000,.86);small=await shrink(f,480,.8)}catch(e){console.warn(e);j.errs.push(t('p_type',{n:f.name}));j.done++;continue}
-    try{p.i=await send(full);p.s=await send(small);
+    const {f,rect}=j.q.shift();drawPhotos();let full,small,whole;const p={};
+    try{full=await shrink(f,2000,.86,rect);small=await shrink(f,480,.8,rect);if(rect)whole=await shrink(f,2000,.86)}catch(e){console.warn(e);j.errs.push(t('p_type',{n:f.name}));j.done++;continue}
+    try{p.i=await send(full);p.s=await send(small);if(whole)p.f=await send(whole);
       if(holder&&drafts.new!==holder)throw new Error('gone');
       await phChange(k,x=>({photos:[...x.photos,p],main:x.main}));
     }catch(e){console.error(e);if(p.i)erase([p]);if(e?.message!=='gone')j.errs.push(t('p_err',{n:f.name}))}
@@ -242,14 +244,59 @@ async function addPhotos(k,files){
   }
   j.on=false;drawPhotos();if(k[0]==='s')refresh();
 }
+// The crop screen. Gives [left, top, width, height], 'all' for the whole photo, or null for no change (fresh: for not keeping the photo).
+function cropBox(blob,fresh){return new Promise(done=>{
+  const d=$('#dlg'),url=URL.createObjectURL(blob);let r=[0,0,1,1],out=fresh?'all':null;d.className='view crop';
+  d.innerHTML=`<h2>${esc(t('cr_h'))}</h2><p class="hint">${esc(t('cr_p'))} ${esc(t('cr_keep'))}</p><div class="cw"><div class="cs"><img alt=""><div class="cm"><i></i></div><div class="cf">${[0,1,2,3].map(n=>`<button type="button" class="c${n}" data-n="${n}" aria-label="${esc(t('cr_c',{n:n+1}))}"></button>`).join('')}</div></div></div><div class="row"><button type="button" class="b pri" id="cr-ok">${esc(t('save'))}</button><button type="button" class="b" id="cr-no">${esc(t(fresh?'cr_no':'cancel'))}</button></div>`;
+  const img=$('img',d),box=$('.cf',d),hole=$('.cm i',d);
+  const show=()=>{for(const e of [box,hole])e.style.cssText=`left:${r[0]*100}%;top:${r[1]*100}%;width:${r[2]*100}%;height:${r[3]*100}%`};
+  const least=()=>{const b=img.getBoundingClientRect();return [Math.min(1,Math.max(.05,48/(b.width||1))),Math.min(1,Math.max(.05,48/(b.height||1)))]};
+  const lim=(x,a,b)=>Math.min(b,Math.max(a,x));
+  // n: corner 0 top left, 1 top right, 2 bottom left, 3 bottom right, null = the whole frame; from: frame at the start; dx, dy: fractions
+  const move=(n,from,dx,dy)=>{let [x,y,w,h]=from;const [mw,mh]=least();
+    if(n==null){x=lim(x+dx,0,1-w);y=lim(y+dy,0,1-h)}
+    else{const R=x+w,B=y+h;if(n%2)w=lim(w+dx,mw,1-x);else{x=lim(x+dx,0,R-mw);w=R-x}if(n>1)h=lim(h+dy,mh,1-y);else{y=lim(y+dy,0,B-mh);h=B-y}}
+    r=[x,y,w,h];show()};
+  let drag=null;
+  box.onpointerdown=e=>{if(drag)return;e.preventDefault();const n=e.target.dataset.n;drag={id:e.pointerId,n:n==null?null:+n,x:e.clientX,y:e.clientY,from:r};box.setPointerCapture(e.pointerId);if(n!=null)e.target.focus()};
+  box.onpointermove=e=>{if(drag?.id!==e.pointerId)return;const b=img.getBoundingClientRect();move(drag.n,drag.from,(e.clientX-drag.x)/b.width,(e.clientY-drag.y)/b.height)};
+  box.onpointerup=box.onpointercancel=e=>{if(drag?.id===e.pointerId)drag=null};
+  box.onkeydown=e=>{const v={ArrowLeft:[-.02,0],ArrowRight:[.02,0],ArrowUp:[0,-.02],ArrowDown:[0,.02]}[e.key];if(v&&e.target.dataset.n){e.preventDefault();move(+e.target.dataset.n,r,...v)}};
+  $('#cr-ok').onclick=()=>{out=r[2]>.995&&r[3]>.995?'all':r;d.close()};
+  $('#cr-no').onclick=()=>{out=null;d.close()};
+  d.oncancel=e=>{if(fresh)e.preventDefault()};
+  d.onclose=()=>{d.onclose=d.oncancel=null;URL.revokeObjectURL(url);d.className='';d.innerHTML='';done(out)};
+  img.onerror=()=>{out=fresh?'all':'bad';d.close()};
+  show();img.src=url;if(d.open)d.close();d.showModal();
+})}
+// One photo taken or chosen on the phone: crop it first. Several at once are added as they are.
+async function takePhotos(k,files){
+  if(!PH||files.length!==1)return addPhotos(k,files);
+  const r=await cropBox(files[0],true);if(r)addPhotos(k,files,r==='all'?undefined:r);
+}
+// Crop a photo that is already there, always starting from the whole photo.
+let cropping=false;
+async function cropPhoto(k,id){
+  const p=photosOf(phHolder(k)).find(x=>x.i===id);if(!p||cropping)return;cropping=true;const q={};
+  try{
+    const blob=await REMOTE.blob(p.f||p.i).catch(e=>{console.warn(e)});if(!blob)return toast(t('cr_load'));
+    const r=await cropBox(blob,false);if(r==='bad')return toast(t('cr_load'));if(!r||(r==='all'&&!p.f))return;
+    toast(t('saving'));const part=r==='all'?undefined:r,small=await shrink(blob,480,.8,part);
+    if(part){q.i=await send(await shrink(blob,2000,.9,part));q.s=await send(small)}else q.s=await send(small);
+    const n=part?{i:q.i,s:q.s,f:p.f||p.i}:{i:p.f,s:q.s};
+    await phChange(k,x=>{if(!x.photos.some(y=>y.i===p.i))throw new Error('gone');return {photos:x.photos.map(y=>y.i===p.i?n:y),main:x.main===p.i?n.i:x.main}});
+    erase([{i:p.f?p.i:'',s:p.s}]);q.i=q.s='';toast(t('saved2'));
+  }catch(e){console.error(e);if(q.i||q.s)erase([q]);toast(t('cr_err'))}
+  finally{cropping=false;if(k[0]==='s'&&!key)refresh();else drawPhotos()}
+}
 function drawPhotos(){
   const box=$('#ph');if(!box)return;const k=box.dataset.k,h=phHolder(k)||{},list=photosOf(h),m=mainPhoto(h),j=jobs.get(k);
   
   const had=document.activeElement?.id;
-  box.innerHTML=`<h2>${esc(t('photos'))}</h2>${list.length?`<ul class="phs">${list.map((p,n)=>`<li${p===m?' class="on"':''}><button type="button" class="pv" data-act="zoom" data-p="${esc(p.i)}" aria-label="${esc(t('p_open'))}"><img data-b="${src(p,1)}" alt="" loading="lazy"></button>${p===m?`<b>${esc(t('p_main'))}</b>`:!PH?`<button type="button" class="x" id="pm-${n}" data-act="pmain" data-p="${esc(p.i)}">${esc(t('p_make'))}</button>`:''}${!PH?`<button type="button" class="x bad" id="pd-${n}" data-act="pdel" data-p="${esc(p.i)}">${esc(t(armed===p.i?'p_sure':'p_del'))}</button>`:''}</li>`).join('')}</ul>`:''}
+  box.innerHTML=`<h2>${esc(t('photos'))}</h2>${list.length?`<ul class="phs">${list.map((p,n)=>`<li${p===m?' class="on"':''}><button type="button" class="pv" data-act="zoom" data-p="${esc(p.i)}" aria-label="${esc(t('p_open'))}"><img data-b="${src(p,1)}" alt="" loading="lazy"></button>${p===m?`<b>${esc(t('p_main'))}</b>`:!PH?`<button type="button" class="x" id="pm-${n}" data-act="pmain" data-p="${esc(p.i)}">${esc(t('p_make'))}</button>`:''}<button type="button" class="x" id="pc-${n}" data-act="pcrop" data-p="${esc(p.i)}">${esc(t('p_crop'))}</button>${!PH?`<button type="button" class="x bad" id="pd-${n}" data-act="pdel" data-p="${esc(p.i)}">${esc(t(armed===p.i?'p_sure':'p_del'))}</button>`:''}</li>`).join('')}</ul>`:''}
   ${PH?`<div class="cam"><button type="button" class="b pri" id="p-btn-cam" data-act="pcam">${esc(t('p_cam'))}</button><button type="button" class="b" id="p-btn" data-act="padd">${esc(t('p_pick'))}</button></div><input type="file" id="p-cam" accept="image/*" capture="environment" hidden>`:`<button type="button" class="b" id="p-btn" data-act="padd">${esc(t('p_add'))}</button>`}<input type="file" id="p-file" accept="image/*" multiple hidden><p class="hint">${esc(t('p_hint'))}${k[0]==='s'?' '+esc(t('p_live')):''}</p>
   <p class="cnt" role="status">${j?.on?esc(t('p_busy',{n:Math.min(j.done+1,j.total),t:j.total})):''}</p>${j?.errs.length?`<p class="err" role="alert">${j.errs.map(esc).join('<br>')}</p>`:''}`;
-  if(had&&/^p[md]-|^p-btn/.test(had))focusSoon(had);
+  if(had&&/^p[mdc]-|^p-btn/.test(had))focusSoon(had);
 }
 // A photo that no longer loads makes way for the drawing (cards) or disappears.
 document.addEventListener('error',e=>{const i=e.target;if(i.tagName==='IMG'&&i.dataset.c)i.outerHTML=gem(i.dataset.c)},true);
@@ -629,7 +676,7 @@ async function makeBackup(){
   bk={state:'busy'};drawBackup();const at=Date.now();
   try{
     const z=new ZipWriter(),docs=(await sync(),[...COLS.map(c=>[c,rows[c]]),['numbers',nums]].flatMap(([c,m])=>[...m].map(([id,v])=>[c+'/'+id,v]))),ids=new Set();let p=0;
-    for(const [k,v] of docs)if(k.startsWith('specimens/'))for(const x of photosOf(v)){p++;ids.add(x.i);if(x.s)ids.add(x.s)}
+    for(const [k,v] of docs)if(k.startsWith('specimens/'))for(const x of photosOf(v)){p++;ids.add(x.i);if(x.s)ids.add(x.s);if(x.f)ids.add(x.f)}
     await z.add('collection.json',new Blob([JSON.stringify({app:'mineral-collection',format:1,made:new Date().toISOString(),docs:Object.fromEntries(docs)})]));
     for(const id of ids){const b=await REMOTE.blob(id);if(b)await z.add('photos/'+id+'.jpg',b)}
     bk={state:'ready',blob:z.done(),n:docs.filter(d=>d[0].startsWith('specimens/')).length,p,at};
@@ -667,7 +714,7 @@ async function restore(){
     // Photos first, under new ids, so nothing on the device is touched until the records are swapped.
     for(const [k,v] of rs.docs)if(k.startsWith('specimens/')&&v.photos.length){const keep=[];
       for(const p of v.photos){const q={};
-        for(const f of ['i','s'])if(p[f]){const get=rs.zip.get(rs.base+'photos/'+p[f]+'.jpg');if(get){const id=newId('p');await REMOTE.setBlob(id,await get());added.push(id);q[f]=id}}
+        for(const f of ['i','s','f'])if(p[f]){const get=rs.zip.get(rs.base+'photos/'+p[f]+'.jpg');if(get){const id=newId('p');await REMOTE.setBlob(id,await get());added.push(id);q[f]=id}}
         if(q.i){if(v.main===p.i)v.main=q.i;keep.push(q)}else miss++}
       v.photos=keep;if(!keep.some(p=>p.i===v.main))v.main=keep[0]?.i||''}
     await REMOTE.replace(rs.docs);
@@ -730,7 +777,7 @@ document.addEventListener('submit',e=>{e.preventDefault();const f=e.target.id;if
 document.addEventListener('change',e=>{if(e.target.id==='lb-size')e.target.value=LB.size[LB.type];else if(e.target.id==='lb-st')e.target.value=+LB.shift[LB.type][3]||0;else if(e.target.id==='lb-start')e.target.value=LB.start});
 document.addEventListener('input',e=>{const el=e.target;
   if(el.dataset.d&&key){drafts[key][el.dataset.d]=el.type==='checkbox'?el.checked:el.value;showErr(el.id)}
-  else if(el.id==='p-file'||el.id==='p-cam'){const fs=[...el.files],k=$('#ph').dataset.k;el.value='';if(fs.length)addPhotos(k,fs)}
+  else if(el.id==='p-file'||el.id==='p-cam'){const fs=[...el.files],k=$('#ph').dataset.k;el.value='';if(fs.length)takePhotos(k,fs)}
   else if(el.id==='rs-file'){const f=el.files[0];el.value='';if(f)pickBackup(f)}
   else if(el.dataset.f){F[el.dataset.f]=el.value;shown=60;drawResults()}
   else if(el.dataset.lb){el.checked?LB.sel.add(el.dataset.lb):LB.sel.delete(el.dataset.lb);lbDraw()}
@@ -773,6 +820,7 @@ document.addEventListener('click',async e=>{const cell=e.target.closest('#lb-she
   else if(a==='pmain')try{await phChange($('#ph').dataset.k,x=>({...x,main:b.dataset.p}));key?drawPhotos():refresh()}catch{toast(t('e_save'))}
   else if(a==='pdel'){const p=b.dataset.p;if(armed!==p){armed=p;return drawPhotos()}
     armed='';let out;try{await phChange($('#ph').dataset.k,x=>{out=x.photos.filter(o=>o.i===p);return {photos:x.photos.filter(o=>o.i!==p),main:x.main}});erase(out);key?drawPhotos():refresh()}catch{toast(t('e_save'))}}
+  else if(a==='pcrop')cropPhoto($('#ph').dataset.k,b.dataset.p);
   else if(a==='zoom'){const d=$('#dlg');d.className='view';d.innerHTML=`<img data-b="${src({i:b.dataset.p})}" alt=""><div class="row"><button type="button" class="b" data-act="close">${esc(t('close'))}</button></div>`;d.showModal()}
   else if(a==='close')$('#dlg').close();
   else if(a==='del'){const d=$('#dlg');d.className='';d.innerHTML=`<h2>${esc(t('del_h'))}</h2><p>${esc(t('del_p'))}</p><p class="err" id="e-xsave" role="alert" hidden></p><div class="row"><button type="button" class="b bad" data-act="delyes" data-id="${esc(id)}">${esc(t('del'))}</button><button type="button" class="b" data-act="close">${esc(t('cancel'))}</button></div>`;d.showModal()}
@@ -795,7 +843,7 @@ addEventListener('online',look);
 
 // A new version of the app reaches everybody by itself: the page reloads when nothing is being filled in or uploaded.
 let upd=false;
-const busy=()=>Object.keys(drafts).length>0||bulk||location.hash==='#import'||saving||[...jobs.values()].some(j=>j.on)||bk?.state==='busy'||$('#dlg').open||!!$('#lf')&&!!$('#l-pw').value;
+const busy=()=>cropping||Object.keys(drafts).length>0||bulk||location.hash==='#import'||saving||[...jobs.values()].some(j=>j.on)||bk?.state==='busy'||$('#dlg').open||!!$('#lf')&&!!$('#l-pw').value;
 async function newer(){
   if(document.hidden||upd)return;
   const [at,old]=(mem.get('min.tried')||'').split(' '),tried=Date.now()-at<5e5?old:'';

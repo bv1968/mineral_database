@@ -55,7 +55,7 @@ const layout=(type,d,measure,size,top)=>{
 let ready;
 const script=(src,sri)=>new Promise((ok,no)=>{const s=document.createElement('script');s.src=src;if(sri){s.integrity=sri;s.crossOrigin='anonymous'}s.onload=ok;s.onerror=()=>no(new Error(src));document.head.append(s)});
 // The PDF library and the fonts are only fetched when labels are needed.
-window.labelTools=()=>ready??=Promise.all([script('jspdf.js?v=ee3ea278aee3'),script('labelfonts.js?v=ee3ea278aee3')]).then(async()=>{
+window.labelTools=()=>ready??=Promise.all([script('jspdf.js?v=8710cae115ba'),script('labelfonts.js?v=8710cae115ba')]).then(async()=>{
   for(const [n,w] of [['regular','400'],['bold','700']])try{const f=new FontFace('Carlito label',`url(data:font/ttf;base64,${LABEL_FONTS[n]})`,{weight:w});document.fonts.add(await f.load())}catch(e){console.warn(e)}
   const doc=newDoc();return (t,pt,b)=>{doc.setFont('Carlito',b?'bold':'normal');doc.setFontSize(pt);return doc.getTextWidth(t)};
 }).catch(e=>{ready=null;throw e});
