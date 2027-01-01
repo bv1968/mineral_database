@@ -62,7 +62,7 @@ async function highest(key){
 const remember=(key,last)=>put('numbers',key,{last});
 
 /* ---------- code lists: built-in entries from text.js, plus what you add or change ---------- */
-const LISTS=['minerals','localities','sources','people','shops','statuses','sizes','currencies'];
+const LISTS=['minerals','localities','sources','people','shops','statuses','sizes','crystals','currencies'];
 const SETCOL={src:'sources',status:'statuses',size:'sizes'},COLSET={sources:'src',statuses:'status',sizes:'size'};
 const docId=k=>k==='?'?'_q':k;       // "?" can't be a document name
 function codeItem(set,k){
@@ -104,7 +104,7 @@ const cls=x=>/^[1-9]/.test(x)?x[0]:'0';
 const tag=s=>{const z=strunz(s);return z?z+'_'+s.n:'–_'+s.n};
 // Crystal system in words: "mon./ps'hex." is monoclinic, pseudohexagonal; "hex./trig." is hexagonal or trigonal.
 const crystal=c=>String(c||'').split('/').filter(Boolean).map((p,i)=>{const m=/^(ps')?([a-z]+)\.?(\?)?$/.exec(p.trim()),n=m&&TEXT[lang].cs_c[m[2]];
-  return !n?(i?' / ':'')+p:(i?m[1]?', ':t('cs_or'):'')+(m[1]?t('cs_ps'):'')+n+(m[3]?' (?)':'')}).join('');
+  return !n?(i?' / ':'')+p:(i?m[1]?', ':t('cs_or'):'')+(m[1]?t('cs_ps'):'')+n+(m[3]?', '+t('cs_unsure'):'')}).join('');
 const crystalOf=s=>vari(s)?.cs||main(s).cs||'';
 // TL when the specimen comes from a type locality of its mineral or variety, FRL for the first recorded occurrence.
 const typePlaces=(s,k)=>[...new Set([...(vari(s)?.[k]||[]),...(main(s)[k]||[])])].filter(i=>LOC.has(i));
@@ -143,6 +143,7 @@ function searchList(kind,q,limit){
   if(kind==='minerals'||kind==='mains')src=[...MIN.values()].filter(m=>kind==='minerals'||(!m.parent&&!m.unknown));
   else if(kind==='localities')src=[...LOC.values()];
   else if(COLSET[kind])src=codeItems(COLSET[kind]);
+  else if(kind==='crystals')src=CRYSTALS.map(c=>({id:c,code:c,name:crystal(c)}));
   else if(kind==='currencies')src=[...CUR.keys()].map(c=>({id:c,code:c,name:curName(c)}));
   else src=[...rows[kind]].map(([id,d])=>({...d,id}));
   const hit=[];
@@ -156,7 +157,7 @@ function searchList(kind,q,limit){
     if(f&&x.code&&fold(x.code).startsWith(f))r=Math.min(r,fold(x.code)===f?0:1);
     if(r<9)hit.push([r+(x.parent?.1:0)+(x.group?.3:0)+(f?Math.min(n.length,50)/100:0),x]);
   }
-  if(!COLSET[kind]||f)hit.sort((a,b)=>a[0]-b[0]||cmp(a[1].name,b[1].name));
+  if((!COLSET[kind]&&kind!=='crystals')||f)hit.sort((a,b)=>a[0]-b[0]||cmp(a[1].name,b[1].name));
   return {total:hit.length,items:hit.slice(0,limit).map(h=>h[1]),exact:hit.some(h=>fold(h[1].name)===f)};
 }
 const sub=(kind,x)=>kind==='localities'?x.full||country(x.cc):kind==='minerals'||kind==='mains'?[x.parent?t('variety',{m:mname(x.parent)}):'',x.group?t('group'):'',x.strunz].filter(Boolean).join(', '):x.code?[x.code,x.also?t('also',{c:x.also}):'',x.limits,x.out?t('out_s'):''].filter(Boolean).join(', '):'';
@@ -425,7 +426,7 @@ try{Object.assign(LB.shift,JSON.parse(mem.get('min.shift')||'{}'));
 let measure=null;
 function labelText(s){
   const v=vari(s),m=main(s),l=LOC.get(s.loc),known=l&&!(l.cc==='XX'||fold(l.name)==='unknown');
-  return {name:title(s),tag:[tag(s),typeFlag(s)].filter(Boolean).join(' '),short:known?l.name+', '+l.cc:'',formula:(v||m).formula?formula((v||m).formula):'',full:known?l.full||l.name:'',text:s.label};
+  return {name:title(s),tag:tag(s),flag:typeFlag(s),short:known?l.name+', '+l.cc:'',formula:(v||m).formula?formula((v||m).formula):'',full:known?l.full||l.name:'',text:s.label};
 }
 const byNr=(a,b)=>a[1].nr-b[1].nr;
 function lbList(){const f=fold(LB.q);return [...rows.specimens].filter(([,s])=>(LB.mode==='all'||(s.print&&!isOut(s)))&&(!f||fold([title(s),mname(s.m),tag(s),'#'+s.nr,LOC.get(s.loc)?.full].join(' ')).includes(f))).sort(byNr)}
@@ -458,7 +459,7 @@ function lbDraw(){
   $('#lb-fit').hidden=!less;$('#lb-fit').textContent=less===1?t('lb_fit1'):less?t('lb_fit',{n:less}):'';
   const s=(ch[0]||[...rows.specimens].sort(byNr)[0])?.[1];
   for(const k of ['A','B']){const x=LABELS[k],box=$('#lb-pv-'+k);
-    box.innerHTML=measure&&s?`<svg class="${k}" viewBox="0 0 ${x.w} ${x.h}" aria-hidden="true"><rect width="${x.w}" height="${x.h}" rx="${x.r}" fill="#fff"/>${layoutLabel(k,labelText(s),measure,LB.size[k]/100).map(r=>`<text x="${r.x.toFixed(3)}" y="${r.y.toFixed(3)}" font-size="${(r.pt*25.4/72).toFixed(3)}" font-family="'Carlito label',Calibri,sans-serif" font-weight="${r.b?700:400}" fill="#111">${esc(r.t)}</text>`).join('')}</svg>`:''}
+    box.innerHTML=measure&&s?`<svg class="${k}" viewBox="0 0 ${x.w} ${x.h}" aria-hidden="true"><rect width="${x.w}" height="${x.h}" rx="${x.r}" fill="#fff"/>${layoutLabel(k,labelText(s),measure,LB.size[k]/100).map(r=>`<text x="${r.x.toFixed(3)}" y="${r.y.toFixed(3)}" font-size="${(r.pt*25.4/72).toFixed(3)}" font-family="'Carlito label',Calibri,sans-serif" font-weight="${r.b?700:400}" fill="${r.red?'#d00000':'#111'}">${esc(r.t)}</text>`).join('')}</svg>`:''}
 }
 async function lbSave(){
   const ch=lbChosen();if(!ch.length||!measure)return;showErr('lb','');
@@ -473,15 +474,16 @@ async function lbSave(){
 
 /* ---------- reference lists ---------- */
 let LQ='';
+const FIXED={currencies:'iso',crystals:'cs_fixed'};   // lists without add and edit
 function viewLists(kind){
   $('#main').innerHTML=`<h1>${esc(t('navLists'))}</h1><div class="tabs">${LISTS.map(k=>`<a href="#lists-${k}"${k===kind?' aria-current="page"':''}>${esc(t('l_'+k))}</a>`).join('')}</div>
-  ${kind==='currencies'?`<p class="cnt">${esc(t('iso'))}</p>`:''}<div class="bar${kind==='currencies'?' one':' two'}"><input id="lq" type="search" value="${esc(LQ)}" placeholder="${esc(t('l_search'))}" aria-label="${esc(t('l_search'))}">${kind==='currencies'?'':`<button type="button" class="b pri" data-act="entry" data-k="${kind}">${esc(t('l_add'))}</button>`}</div><div id="lres" data-k="${kind}"></div>`;
+  ${FIXED[kind]?`<p class="cnt">${esc(t(FIXED[kind]))}</p>`:''}<div class="bar${FIXED[kind]?' one':' two'}"><input id="lq" type="search" value="${esc(LQ)}" placeholder="${esc(t('l_search'))}" aria-label="${esc(t('l_search'))}">${FIXED[kind]?'':`<button type="button" class="b pri" data-act="entry" data-k="${kind}">${esc(t('l_add'))}</button>`}</div><div id="lres" data-k="${kind}"></div>`;
   drawList();
 }
 function drawList(){
   const box=$('#lres');if(!box)return;const kind=box.dataset.k,max=kind==='minerals'||kind==='localities'?60:300,r=searchList(kind,LQ,max);
   const items=r.items.filter(x=>!x.unknown);
-  box.innerHTML=(r.total>max?`<p class="cnt">${esc(t('l_showing',{n:max,t:r.total}))}</p>`:'')+(items.length?`<ul class="ls">${items.map(x=>`<li><div>${esc(x.name)}<small>${subH(kind,x)}</small></div>${kind==='currencies'?'':`<button type="button" class="x" data-act="entry" data-k="${kind}" data-id="${esc(x.id)}">${esc(t('edit'))}</button>`}</li>`).join('')}</ul>`:`<p class="wait">${esc(t(LQ?'nores':'l_none'))}</p>`);
+  box.innerHTML=(r.total>max?`<p class="cnt">${esc(t('l_showing',{n:max,t:r.total}))}</p>`:'')+(items.length?`<ul class="ls">${items.map(x=>`<li><div>${esc(x.name)}<small>${subH(kind,x)}${kind==='minerals'?[['cs',crystal(x.cs)],...['tl','fr'].map(k=>[k==='tl'?'typeloc':'firstrec',(x[k]||[]).map(i=>LOC.get(i)?.full||LOC.get(i)?.name).filter(Boolean).join('; ')])].filter(y=>y[1]).map(y=>`<br>${esc(t(y[0])+': '+y[1])}`).join(''):''}</small></div>${FIXED[kind]?'':`<button type="button" class="x" data-act="entry" data-k="${kind}" data-id="${esc(x.id)}">${esc(t('edit'))}</button>`}</li>`).join('')}</ul>`:`<p class="wait">${esc(t(LQ?'nores':'l_none'))}</p>`);
 }
 const users=(kind,id)=>[...rows.specimens.values()].filter(s=>COLSET[kind]?s[COLSET[kind]]===id:kind==='minerals'?s.m===id||s.v===id||s.comp?.includes(id):kind==='localities'?s.loc===id:kind==='people'?s.owner===id:s.place===id).length;
 const MINDAT='https://www.mindat.org/advlocsearch.php';
@@ -495,7 +497,7 @@ function editEntry(kind,id,preset,done){
   ${kind==='localities'?`<div class="src"><a class="btn" id="x-find" target="_blank" rel="noopener" href="${MINDAT}">${esc(t('m_find'))}</a><p class="hint">${esc(t('m_find_h'))}</p>
   ${field('x-paste','m_paste',`<div class="two"><input id="x-paste" autocomplete="off"><button type="button" class="b" id="x-fill">${esc(t('m_fill'))}</button></div>`,'m_paste_h')}<p class="hint" id="x-msg" role="status"></p></div>`:''}
   ${field('x-name',kind==='localities'?'shortname':'name',inp('name',x.name))}
-  ${kind==='minerals'?`${id?'':`<label class="chk"><input type="checkbox" id="x-isvar">${esc(t('isvar'))}</label>`}<div id="x-pw"${parent?'':' hidden'}>${field('x-parent','parent','<div id="x-pbox"></div>')}</div>${field('x-strunz','strunz',inp('strunz',x.strunz))}${field('x-formula','formula',inp('formula',x.formula)+'<p class="pre" id="x-fp" aria-live="polite"></p>')}${field('x-cs','cs',`<select id="x-cs">${opts([['',t('choose')],...[...new Set([...Object.keys(TEXT.en.cs_c).map(k=>k+'.'),x.cs].filter(Boolean))].map(k=>[k,crystal(k)])],x.cs||'')}</select>`)}${field('x-tl','typeloc','<div id="x-tlb"></div>','typeloc_h')}${field('x-fr','firstrec','<div id="x-frb"></div>','firstrec_h')}`:''}
+  ${kind==='minerals'?`${id?'':`<label class="chk"><input type="checkbox" id="x-isvar">${esc(t('isvar'))}</label>`}<div id="x-pw"${parent?'':' hidden'}>${field('x-parent','parent','<div id="x-pbox"></div>')}</div>${field('x-strunz','strunz',inp('strunz',x.strunz))}${field('x-formula','formula',inp('formula',x.formula)+'<p class="pre" id="x-fp" aria-live="polite"></p>')}${field('x-cs','cs',`<select id="x-cs">${opts([['',t('choose')],...[...new Set([...CRYSTALS,x.cs].filter(Boolean))].map(k=>[k,crystal(k)])],x.cs||'')}</select>`)}${field('x-tl','typeloc','<div id="x-tlb"></div>','typeloc_h')}${field('x-fr','firstrec','<div id="x-frb"></div>','firstrec_h')}`:''}
   ${kind==='localities'?field('x-cc','country',`<select id="x-cc">${opts([['',t('choose')],...COUNTRIES.map(c=>[c[0],country(c[0])]).sort((a,b)=>cmp(a[1],b[1]))],x.cc||'')}</select>`)+field('x-full','fulldesc',`<textarea id="x-full">${esc(x.full)}</textarea>`,'fulldesc_h'):''}
   <p class="err" id="e-xsave" role="alert" hidden></p>
   <div class="row"><button class="b pri">${esc(t('save'))}</button><button type="button" class="b" data-act="close">${esc(t('cancel'))}</button>${own?`<button type="button" class="b bad" id="x-del"${n||kids?' disabled':''}>${esc(t('del'))}</button>`:''}</div>${own&&(n||kids)?`<p class="hint">${esc(t('inuse'))}</p>`:''}</form>`;

@@ -16,15 +16,23 @@ function pieces(html){
     for(const p of s.split(/(?<=[·,])|(?=[(\[{·])/))if(p){if(/^[(\[{·]/.test(p))cut();cur.push({t:p,k:0});if(/[·,]$/.test(p)&&p.length>1)cut()}});
   cut();return out;
 }
-// d: {name,tag,short,formula,full,text}; same lines text only when filled in
+// d: {name,tag,flag,short,formula,full,text}; flag TL (type locality) follows the number on A and stands in red in the top right corner of B; text only when filled in
+const line=(type,d)=>words([d.tag,type==='B'&&d.flag==='TL'?'':d.flag].filter(Boolean).join(' '));
 const blocks=(type,d)=>(type==='A'
-  ?[{c:words(d.name),pt:5,b:1},{c:words(d.tag),pt:5},{c:words(d.short),pt:4}]
-  :[{c:words(d.name),pt:6,b:1},{c:words(d.tag),pt:5},{c:pieces(d.formula),pt:5,tight:1},{c:words(d.full),pt:5},{c:words(d.text),pt:5}]).filter(b=>b.c.length);
+  ?[{c:words(d.name),pt:5,b:1},{c:line(type,d),pt:5},{c:words(d.short),pt:4}]
+  :[{c:words(d.name),pt:6,b:1},{c:line(type,d),pt:5},{c:pieces(d.formula),pt:5,tight:1},{c:words(d.full),pt:5},{c:words(d.text),pt:5}]).filter(b=>b.c.length);
 const SC=.68;
 // Breaks and centres the text; makes all of it smaller, step by step, until it fits. measure(text,pt,bold) gives mm.
 // size: text size, 1 = standard. Larger text may use more of the label's width. out.z is the size that fitted.
 window.layoutLabel=(type,d,measure,size=1)=>{
-  const L=LABELS[type],px=Math.max(Math.min(L.px,1.6),L.px-Math.max(0,size-1)*6),W=L.w-2*px,H=L.h-2*L.py,bl=blocks(type,d);let lines,total,z=size;
+  if(type!=='B'||d.flag!=='TL')return layout(type,d,measure,size,0);
+  const L=LABELS[type],pt=7*Math.min(1.4,Math.max(.8,size)),w=measure('TL',pt,1),x=L.w-L.py-w,y=L.py+pt*PT*.72,low=y+.3;
+  const hits=o=>o.some(r=>r.y-r.pt*PT*.75<low&&r.x+measure(r.t,r.pt,r.b)>x-.5);
+  let o=layout(type,d,measure,size,0);if(hits(o))o=layout(type,d,measure,size,low-L.py); // text in the way: keep the top strip free
+  const z=o.z;o.push({t:'TL',x,y,pt,b:true,red:true});o.z=z;return o;
+};
+const layout=(type,d,measure,size,top)=>{
+  const L=LABELS[type],px=Math.max(Math.min(L.px,1.6),L.px-Math.max(0,size-1)*6),W=L.w-2*px,H=L.h-2*L.py-top,bl=blocks(type,d);let lines,total,z=size;
   for(;;z-=.05){
     lines=[];total=0;let tooWide=false;
     for(const b of bl){
@@ -37,7 +45,7 @@ window.layoutLabel=(type,d,measure,size=1)=>{
     if((total<=H&&!tooWide)||z-.05<Math.min(.5,size))break;
   }
   while(total>H&&lines.length>1)total-=lines.pop().pt*PT*1.22; // hopelessly long text: leave out the end
-  let y=(L.h-total)/2;const out=[];
+  let y=(L.h+top-total)/2;const out=[];
   for(const l of lines){
     const f=Math.min(1,W/l.w),pt=l.pt*f,lh=l.pt*PT*1.22;let x=(L.w-l.w*f)/2;const base=y+lh*.77;y+=lh;
     for(const r of l.runs){const p=r.k?pt*SC:pt;if(r.t!==' ')out.push({t:r.t,x,y:base+(r.k===1?pt*PT*.14:r.k===2?-pt*PT*.3:0),pt:p,b:!!l.b});x+=measure(r.t,p,l.b)}
@@ -62,7 +70,7 @@ window.labelPDF=(type,items,start,sx,sy,measure,size=1,stretch=0)=>{
   items.forEach((d,n)=>{
     const i=n+start-1,c=i%per;if(n&&!c)doc.addPage();
     const X=L.x0+(c%L.nx)*L.dx+sx,Y=L.y0+Math.floor(c/L.nx)*(L.dy+stretch/(L.ny-1))+sy;
-    for(const r of layoutLabel(type,d,measure,size)){doc.setFont('Carlito',r.b?'bold':'normal');doc.setFontSize(r.pt);doc.text(r.t,X+r.x,Y+r.y)}
+    for(const r of layoutLabel(type,d,measure,size)){doc.setFont('Carlito',r.b?'bold':'normal');doc.setFontSize(r.pt);doc.setTextColor(...(r.red?[208,0,0]:[0,0,0]));doc.text(r.t,X+r.x,Y+r.y)}
   });
   return doc.output('blob');
 };
