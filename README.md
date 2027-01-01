@@ -1,6 +1,6 @@
 # Mineral collection
 
-An app to keep a mineral collection, in English and Dutch. There are two versions:
+An app to keep a mineral collection, in English and Dutch (the online version also in Italian). There are two versions:
 
 | | Online version | On-device version |
 |---|---|---|

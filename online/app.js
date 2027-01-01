@@ -7,15 +7,16 @@ const mem={get(k){try{return localStorage.getItem(k)}catch{return null}},set(k,v
 let made=0;const newId=p=>p+Date.now().toString(36)+(made++).toString(36).padStart(4,'0')+Math.random().toString(36).slice(2,7).padEnd(5,'0'); // the counter keeps thousands of ids made in one moment apart
 
 /* ---------- language ---------- */
-let lang=mem.get('min.lang')||(/^nl/i.test(navigator.language)?'nl':'en');
+let lang=mem.get('min.lang')||((/^(nl|it)/i.exec(navigator.language)||['en'])[0].toLowerCase());
+const LC={en:'en-GB',nl:'nl-BE',it:'it-IT'};
 if(!TEXT[lang])lang='en';
 const t=(k,v={})=>String(TEXT[lang][k]??k).replace(/\{(\w)\}/g,(_,x)=>v[x]??'');
 const code=(set,k)=>set==='cls'?TEXT[lang].cls_c[k]??k:codeItem(set,k).name;
 const cmp=(a,b)=>String(a).localeCompare(String(b),lang,{numeric:true,sensitivity:'base'});
-let regions;
+const regions={};
 const CN=new Map(COUNTRIES);
-const country=c=>{ if(!c)return '';if(c==='MOON')return lang==='nl'?'Maan':'Moon'; if(lang==='en')return CN.get(c)||c;
-  try{regions??=new Intl.DisplayNames(['nl'],{type:'region',fallback:'none'});return regions.of(c)||CN.get(c)||c}catch{return CN.get(c)||c} };
+const country=c=>{ if(!c)return '';if(c==='MOON')return {en:'Moon',nl:'Maan',it:'Luna'}[lang]; if(lang==='en')return CN.get(c)||c;
+  try{const r=regions[lang]??=new Intl.DisplayNames([lang],{type:'region',fallback:'none'});return r.of(c)||CN.get(c)||c}catch{return CN.get(c)||c} };
 
 /* ---------- storage: the online collection of whoever is signed in, see remote.js ---------- */
 const COLS=['specimens','minerals','localities','people','shops','sources','statuses','sizes'];
@@ -55,7 +56,7 @@ async function takeCopy(){
 }
 // Highest number ever used. The "numbers" collection remembers it after a specimen is deleted or re-identified.
 async function highest(key){
-  await sync();let hi=nums.get(key)?.last||0;
+  await sync();let hi=0;for(const [k,x] of nums)if(real(k)===key)hi=Math.max(hi,x.last||0);
   for(const s of rows.specimens.values())if(key==='_all')hi=Math.max(hi,s.nr);else if(s.m===key)hi=Math.max(hi,s.n);
   return hi;
 }
@@ -66,16 +67,16 @@ const LISTS=['minerals','localities','sources','people','shops','statuses','size
 const SETCOL={src:'sources',status:'statuses',size:'sizes'},COLSET={sources:'src',statuses:'status',sizes:'size'};
 const docId=k=>k==='?'?'_q':k;       // "?" can't be a document name
 function codeItem(set,k){
-  const d=rows[SETCOL[set]].get(docId(k)),e=TEXT.en[set+'_c'][k],n=TEXT.nl[set+'_c'][k];
-  const x={id:k,code:d?.code??k,en:d?d.en:e,nl:d?d.nl:n,limits:d?.limits||'',out:d?!!d.out:set==='status'&&k==='W',also:CODE_ALSO[set]?.[k]||'',builtin:e!==undefined};
-  x.name=(lang==='nl'?x.nl||x.en:x.en||x.nl)||k;return x;
+  const d=rows[SETCOL[set]].get(docId(k)),e=TEXT.en[set+'_c'][k],n=TEXT.nl[set+'_c'][k],i=TEXT.it[set+'_c'][k]; // an entry renamed before Italian existed keeps its new name
+  const x={id:k,code:d?.code??k,en:d?d.en:e,nl:d?d.nl:n,it:d?d.it??(d.en===e&&d.nl===n?i:''):i,limits:d?.limits||'',out:d?!!d.out:set==='status'&&k==='W',also:CODE_ALSO[set]?.[k]||'',builtin:e!==undefined};
+  x.name=x[lang]||x.en||x.nl||x.it||k;return x;
 }
 const codeItems=set=>{const b=Object.keys(TEXT.en[set+'_c']),own=[...rows[SETCOL[set]].keys()].filter(k=>k!=='_q'&&!b.includes(k));
   return [...b.filter(k=>k!=='?'),...own,'?'].map(k=>codeItem(set,k))};
 const codeLabel=x=>x.code==='?'?x.name:`${x.name} (${x.code})`;
 const isOut=s=>codeItem('status',s.status).out;
 const CUR=new Map(CURRENCIES.map(([c,en,nl])=>[c,{en,nl}]));
-const curName=c=>CUR.get(c)?.[lang]||'';
+let curIt;const curName=c=>{const x=CUR.get(c);if(!x)return '';if(lang!=='it')return x[lang];try{curIt??=new Intl.DisplayNames(['it'],{type:'currency',fallback:'none'});return curIt.of(c)||x.en}catch{return x.en}};
 function curOpts(sel){
   const first=[...new Set(['EUR','USD','GBP',...[...rows.specimens.values()].map(s=>s.cur),sel])].filter(Boolean),o=c=>`<option value="${esc(c)}"${c===sel?' selected':''}>${esc([c,curName(c)].filter(Boolean).join(' – '))}</option>`;
   return first.map(o).join('')+'<hr>'+[...CUR.keys()].filter(c=>!first.includes(c)).map(o).join('');
@@ -89,11 +90,27 @@ for(const [id,cs] of CRYSTAL)if(baseMin.has(id))baseMin.get(id).cs=cs;
 for(const [id,tl,fr] of TYPELOC)if(baseMin.has(id))Object.assign(baseMin.get(id),{tl,fr:fr||[]});
 const baseLoc=new Map(LOCALITIES.map(([id,name,cc,full])=>[id,{id,name,cc,full}]));
 let MIN,LOC;
+// An own entry that says the same as a built-in one (it was added before the built-in list had it) counts as the built-in one.
+// twin: own id -> built-in id. The stored entry stays as it is; specimens point to the built-in id from their next change on.
+let twin=new Map(),known;
+const real=id=>twin.get(id)||id;
+function findTwins(){
+  twin=new Map();const own=(col,base)=>[...rows[col]].filter(([id])=>!base.has(id)),M=own('minerals',baseMin),L=own('localities',baseLoc);if(!M.length&&!L.length)return;
+  const key=(...x)=>x.map(y=>fold(y||'').trim()).join('|');
+  if(!known){known={m:new Map(),l:new Map()};for(const m of baseMin.values()){const k=key(m.name,m.parent);if(!known.m.has(k))known.m.set(k,m.id)}for(const l of baseLoc.values()){const k=key(l.name,l.full);if(!known.l.has(k))known.l.set(k,l)}}
+  for(const [id,d] of L){const b=known.l.get(key(d.name,d.full));if(b&&(b.cc===d.cc||!d.cc||d.cc==='XX'))twin.set(id,b.id)}
+  for(const varieties of [false,true])for(const [id,d] of M)if(!!d.parent===varieties){const b=known.m.get(key(d.name,d.parent&&real(d.parent)));if(b)twin.set(id,b)}
+  if(twin.size)for(const [id,s] of rows.specimens)if(twin.has(s.m)||twin.has(s.v)||twin.has(s.loc)||s.comp?.some(c=>twin.has(c)))rows.specimens.set(id,{...s,m:real(s.m),v:real(s.v),loc:real(s.loc),comp:(s.comp||[]).map(real)});
+}
 function rebuild(){
+  findTwins();
   MIN=new Map(baseMin);MIN.set('unknown',{id:'unknown',name:'',unknown:1,strunz:'',formula:''});
-  for(const [id,d] of rows.minerals){const b=baseMin.get(id);MIN.set(id,{group:b?.group,cs:b?.cs,tl:b?.tl,fr:b?.fr,...d,id})};
+  for(const [id0,d0] of rows.minerals){const id=real(id0),b=baseMin.get(id);if(id!==id0&&rows.minerals.has(id))continue;
+    const d={...d0};if(id!==id0)for(const f in d)if(d[f]===''||d[f]==null||(Array.isArray(d[f])&&!d[f].length))delete d[f];   // what the own entry leaves open comes from the built-in one
+    if(d.parent)d.parent=real(d.parent);for(const f of ['tl','fr'])if(Array.isArray(d[f]))d[f]=d[f].map(real);
+    MIN.set(id,{...(id!==id0?b:{group:b?.group,cs:b?.cs,tl:b?.tl,fr:b?.fr}),...d,id})}
   LOC=new Map(baseLoc);
-  for(const [id,d] of rows.localities)LOC.set(id,{...d,id});
+  for(const [id,d] of rows.localities)if(!twin.has(id))LOC.set(id,{...d,id});
 }
 rebuild();
 const mname=id=>{const m=MIN.get(id);return !m?'':m.unknown?t('unknown'):m.name};
@@ -328,7 +345,7 @@ function filtered(){
 }
 function viewCollection(){
   const sel=(id,l,o)=>`<select id="f-${id}" data-f="${id}" aria-label="${esc(t(l))}">${o}</select>`;
-  $('#main').innerHTML=`<div id="top"></div><div class="row sp"><h1>${esc(t('navCollection'))}</h1>${PH?'':`<div class="row"><a class="btn" id="imp" href="#import">${esc(t('im_btn'))}</a><button type="button" class="b" data-act="csv" id="csv">${esc(t('csv'))}</button></div>`}</div>
+  $('#main').innerHTML=`<div id="top"></div><div class="row sp"><h1>${esc(t('navCollection'))}</h1>${PH?'':`<div class="row"><a class="btn" id="imp" href="#import">${esc(t('im_btn'))}</a><button type="button" class="b" data-act="csv" id="csv">${esc(t('csv'))}</button><button type="button" class="b" data-act="swap" id="swap">${esc(t('sw_btn'))}</button></div>`}</div>
   <div class="bar" id="bar"><input class="q" id="f-q" data-f="q" type="search" value="${esc(F.q)}" placeholder="${esc(t('search'))}" aria-label="${esc(t('search'))}">
   ${PH?`<details class="flt"${F.status!=='in'||F.cls||F.cc?' open':''}><summary>${esc(t('flt'))}</summary><div>`:''}${sel('status','status_l',opts([['in',t('f_in')],...codeItems('status').map(x=>[x.id,x.name]),['all',t('f_all')]],F.status))}
   ${sel('cls','class_l',opts([['',t('all_class')],...Object.entries(TEXT[lang].cls_c).sort((a,b)=>(+a[0]||10)-(+b[0]||10))],F.cls))}
@@ -339,7 +356,7 @@ function viewCollection(){
 function drawResults(){
   if(!$('#res'))return;
   const total=rows.specimens.size;
-  $('#bar').hidden=!total;if($('#csv'))$('#csv').hidden=!total;
+  $('#bar').hidden=!total;for(const i of ['#csv','#swap'])if($(i))$(i).hidden=!total;
   if(!ready){$('#res').innerHTML=`<p class="wait">${esc(t('loading'))}</p>`;return}
   $('#top').innerHTML=!PH&&pending()>=10?`<div class="nag"><span>${esc(t('bk_nag',{n:pending()}))}</span><a href="#account">${esc(t('bk_go'))}</a></div>`:'';
   if(!total){$('#res').innerHTML=`<div class="empty">${gem('5')}<h2>${esc(t('empty_h'))}</h2>${PH?`<p>${esc(t('ph_empty'))}</p>`:`<p>${esc(t('empty_p'))}</p><div class="row" style="justify-content:center"><a class="btn add" href="#add">${esc(t('add'))}</a><a class="btn" href="#import">${esc(t('im_btn'))}</a></div>`}</div>`;return}
@@ -358,7 +375,7 @@ function viewOne(id){
   const s=rows.specimens.get(id);
   if(!s){$('#main').innerHTML=`<a href="#collection">${esc(t('back'))}</a><p class="wait">${esc(t(ready?'notfound':'loading'))}</p>`;return}
   const l=LOC.get(s.loc),v=vari(s),m=main(s),z=strunz(s),f=(v&&v.formula)||m.formula,flag=typeFlag(s),places=k=>typePlaces(s,k).map(i=>LOC.get(i).full||LOC.get(i).name).join('\n');
-  const money=s.value!=null&&s.value!==''?Number(s.value).toLocaleString(lang==='nl'?'nl-BE':'en-GB',{minimumFractionDigits:2,maximumFractionDigits:2})+' '+s.cur:'';
+  const money=s.value!=null&&s.value!==''?Number(s.value).toLocaleString(LC[lang],{minimumFractionDigits:2,maximumFractionDigits:2})+' '+s.cur:'';
   const facts=[['number',s.nr],['mineralno',s.n],['cls',m.unknown?'':t('cls_c')&&code('cls',cls(z))],['strunz',z],['formula',f?formula(f)+(v&&!v.formula?` (${esc(t('formula_of',{m:m.name}))})`:''):'',1],
     ['cs',crystal(crystalOf(s))],['form',s.form],['typeloc',[places('tl'),flag==='TL'?t('is_TL'):''].filter(Boolean).join('\n')],['firstrec',[places('fr'),flag==='FRL'?t('is_FRL'):''].filter(Boolean).join('\n')],
     ['found',s.found],['src',s.src&&s.src!=='?'?code('src',s.src):''],['owner',pname('people',s.owner)],['place',pname('shops',s.place)],['got',s.got],['value',money],
@@ -376,7 +393,7 @@ function viewOne(id){
 const drafts={};                      // unsaved entries, kept while you look elsewhere in the app
 let key=null;                         // which draft is on screen
 const blank=()=>({m:'',v:'',loc:'',status:'H',src:'',found:'',owner:'',place:'',got:'',value:'',cur:'EUR',size:'',form:'',comp:[],label:'',notes:'',minid:'',oldLabels:false,print:true,photos:[],main:'',qty:'1'});
-const toDraft=s=>({...blank(),...structuredClone(s),src:s.src==='?'?'':s.src,size:s.size==='?'?'':s.size,value:s.value==null?'':String(s.value).replace('.',lang==='nl'?',':'.')});
+const toDraft=s=>({...blank(),...structuredClone(s),src:s.src==='?'?'':s.src,size:s.size==='?'?'':s.size,value:s.value==null?'':String(s.value).replace('.',lang==='en'?'.':',')});
 let saving=false;
 function viewForm(id){
   key=id||'new';
@@ -510,7 +527,7 @@ function lbDraw(){
 }
 async function lbSave(){
   const ch=lbChosen();if(!ch.length||!measure)return;showErr('lb','');
-  const [sx,sy,,st]=LB.shift[LB.type],d=new Date(),p=x=>String(x).padStart(2,'0'),filename=`${lang==='nl'?'etiketten':'labels'}-${LABELS[LB.type].code}-${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())}.pdf`;
+  const [sx,sy,,st]=LB.shift[LB.type],d=new Date(),p=x=>String(x).padStart(2,'0'),filename=`${{en:'labels',nl:'etiketten',it:'etichette'}[lang]}-${LABELS[LB.type].code}-${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())}.pdf`;
   try{
     const data=labelPDF(LB.type,ch.map(x=>labelText(x[1])),LB.start,+sx||0,+sy||0,measure,LB.size[LB.type]/100,+st||0);
     if(!await deliver(data,filename))return;
@@ -587,23 +604,38 @@ function editEntry(kind,id,preset,done){
 // An entry of the source, specimen status or size class list. Specimens keep pointing at it when its code or name changes.
 function editCode(kind,id){
   $('#dlg').className='';
-  const dlg=$('#dlg'),set=COLSET[kind],x=id?codeItem(set,id):{code:'',en:'',nl:'',limits:'',out:false},n=id?users(kind,id):0,q=id==='?';
+  const dlg=$('#dlg'),set=COLSET[kind],x=id?codeItem(set,id):{code:'',en:'',nl:'',it:'',limits:'',out:false},n=id?users(kind,id):0,q=id==='?';
   const inp=(k,extra='')=>`<input id="x-${k}" value="${esc(x[k])}" autocomplete="off" ${extra}>`;
   dlg.innerHTML=`<form id="xf" novalidate><h2>${esc(t('l_'+kind))}</h2>${n?`<p class="hint">${esc(t('used',{n}))}</p>`:''}
-  ${field('x-code','code',inp('code',`maxlength="4" autocapitalize="characters"${q?' disabled':''}`),q?'':'code_h')}${field('x-en','name_en',inp('en'))}${field('x-nl','name_nl',inp('nl'),'name2_h')}
+  ${field('x-code','code',inp('code',`maxlength="4" autocapitalize="characters"${q?' disabled':''}`),q?'':'code_h')}${field('x-en','name_en',inp('en'))}${field('x-nl','name_nl',inp('nl'))}${field('x-it','name_it',inp('it'),'name2_h')}
   ${kind==='sizes'&&!q?field('x-limits','limits',inp('limits'),'limits_h'):''}${kind==='statuses'&&!q?`<label class="chk f"><input type="checkbox" id="x-out"${x.out?' checked':''}>${esc(t('out'))}</label>`:''}
   <p class="err" id="e-xsave" role="alert" hidden></p>
   <div class="row"><button class="b pri">${esc(t('save'))}</button><button type="button" class="b" data-act="close">${esc(t('cancel'))}</button>${id&&!x.builtin?`<button type="button" class="b bad" id="x-del"${n?' disabled':''}>${esc(t('del'))}</button>`:''}</div>${id&&!x.builtin&&n?`<p class="hint">${esc(t('inuse'))}</p>`:''}</form>`;
   const del=$('#x-del');if(del)del.onclick=async()=>{try{await drop(kind,id);dlg.close();drawList()}catch{showErr('xsave','e_save')}};
   let busy=false;
   $('#xf').onsubmit=async e=>{e.preventDefault();e.stopPropagation();if(busy)return;
-    const g=k=>$('#x-'+k)?.value.trim()??'',c=q?'?':g('code').toUpperCase(),en=g('en'),nl=g('nl');
+    const g=k=>$('#x-'+k)?.value.trim()??'',c=q?'?':g('code').toUpperCase(),en=g('en'),nl=g('nl'),it=g('it'),any=en||nl||it;
     const okCode=q||/^[A-Z0-9]{1,4}$/.test(c),dup=codeItems(set).some(o=>o.id!==id&&o.code.toUpperCase()===c);
-    showErr('x-code',!okCode?'e_code':dup?'e_codedup':'');showErr('x-en',en||nl?'':'e_name');
-    if(!okCode||dup||!(en||nl))return;busy=true;
-    try{await put(kind,id?docId(id):newId('u'),{code:c,en,nl,limits:g('limits'),out:!!$('#x-out')?.checked});dlg.close();toast(t('saved2'));drawList()}catch(er){console.error(er);busy=false;showErr('xsave','e_save')}
+    showErr('x-code',!okCode?'e_code':dup?'e_codedup':'');showErr('x-en',any?'':'e_name');
+    if(!okCode||dup||!any)return;busy=true;
+    try{await put(kind,id?docId(id):newId('u'),{code:c,en,nl,it,limits:g('limits'),out:!!$('#x-out')?.checked});dlg.close();toast(t('saved2'));drawList()}catch(er){console.error(er);busy=false;showErr('xsave','e_save')}
   };
   dlg.showModal();$(q?'#x-en':'#x-code').focus();
+}
+
+/* ---------- "Ruilers": PDF list of the specimens for exchange (status R) ---------- */
+async function swapList(){
+  const list=[...rows.specimens.values()].filter(s=>s.status==='R').sort((a,b)=>cmp(title(a),title(b))||cmp(LOC.get(a.loc)?.full||'\uffff',LOC.get(b.loc)?.full||'\uffff')||a.nr-b.nr);
+  if(!list.length)return toast(t('sw_none',{s:code('status','R')}));
+  const d=new Date(),p=x=>String(x).padStart(2,'0');let data;toast(t('sw_busy'));
+  try{
+    measure??=await labelTools();
+    data=listPDF({title:'Ruilers',sub:`${list.length===1?t('n1'):t('nn',{n:list.length})}, ${d.toLocaleDateString(LC[lang],{day:'numeric',month:'long',year:'numeric'})}`,page:(n,m)=>t('sw_page',{n,t:m}),
+      head:['sw_nr','sw_min','sw_comp','loc','size'].map(k=>t(k)),
+      rows:list.map(s=>{const l=LOC.get(s.loc),z=s.size&&s.size!=='?'?codeItem('size',s.size):null;
+        return [s.nr,title(s),(s.comp||[]).map(mname).filter(Boolean).join(', '),l&&l.cc!=='XX'&&fold(l.name)!=='unknown'?l.full||l.name:'',z?[z.name,z.limits].filter(Boolean).join(', '):'']})});
+  }catch(e){console.error(e);return toast(t('sw_fail'))}
+  $('#toast').classList.remove('on');if(await deliver(data,`Ruilers-${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())}.pdf`))toast(t('saved2'));
 }
 
 /* ---------- Excel download, with the workbook's own column names ---------- */
@@ -652,7 +684,7 @@ function viewAccount(){
   const last=lastBackup(),sec=(h,x)=>`<section><h2>${esc(t(h))}</h2>${x}</section>`;
   $('#main').innerHTML=`<div class="more"><h1>${esc(t('navAccount'))}</h1>
   <section><p>${esc(t('a_who',{m:me.email}))}</p><div class="row"><button type="button" class="b" data-act="signout">${esc(t('a_out'))}</button></div></section>
-  ${sec('bk_h',`<p>${esc(t('bk_p'))}</p><p>${esc(last?t('bk_last',{d:new Date(last).toLocaleDateString(lang==='nl'?'nl-BE':'en-GB',{day:'numeric',month:'long',year:'numeric'})}):t('bk_never'))}${last?' '+esc(t('bk_since',{n:pending()})):''}</p><div id="bk"></div>`)}
+  ${sec('bk_h',`<p>${esc(t('bk_p'))}</p><p>${esc(last?t('bk_last',{d:new Date(last).toLocaleDateString(LC[lang],{day:'numeric',month:'long',year:'numeric'})}):t('bk_never'))}${last?' '+esc(t('bk_since',{n:pending()})):''}</p><div id="bk"></div>`)}
   ${PH?'':sec('rs_h',`<p>${esc(t('rs_p'))}</p><div class="row"><button type="button" class="b" data-act="rspick" id="rs-btn">${esc(t('rs_btn'))}</button></div><input type="file" id="rs-file" hidden><p class="err" id="e-rs" role="alert" hidden></p>`)}
   ${installed()?'':sec('in_h',installer?`<div class="row"><button type="button" class="b" data-act="install">${esc(t('in_btn'))}</button></div>`:`<p>${esc(t(IOS?'in_ios':'in_other'))}</p>`)}
   ${sec('a_pw',`<form id="pf" novalidate>${field('a-old','a_old','<input id="a-old" type="password" autocomplete="current-password">','',1)}${field('a-new','a_new','<input id="a-new" type="password" autocomplete="new-password">','a_new_h',1)}<p class="err" id="e-pw" role="alert" hidden></p><button class="b" id="a-pwgo">${esc(t('a_pw'))}</button></form>`)}
@@ -735,7 +767,7 @@ async function saveMany(list,step){
     for(const [c,id,x] of part){holder(c).set(id,x);if(c==='specimens')when.set(id,Date.now())}list.splice(0,part.length);step()}}
   finally{bulk=false;rebuild()}
 }
-const usedNumbers=async()=>{await sync();return new Map([...nums].map(([k,x])=>[k,x.last]))};
+const usedNumbers=async()=>{await sync();const m=new Map();for(const [k,x] of nums)m.set(real(k),Math.max(m.get(real(k))||0,x.last));return m};
 const importer=importPage({t,esc,$,newId,numbers:usedNumbers,save:saveMany,can:()=>ready&&!!me,finished:()=>{LB.sel=null;F={...F0}},
   data:()=>({rows,MIN,LOC,baseMin,baseLoc,CN,CUR,codeItems,lang,fold,newId}),
   describe:(s,add)=>{const m=i=>add.minerals.find(x=>x.id===i)?.doc||MIN.get(i)||{},l=add.localities.find(x=>x.id===s.loc)?.doc||LOC.get(s.loc),z=(s.v&&m(s.v).strunz)||m(s.m).strunz;
@@ -796,6 +828,7 @@ document.addEventListener('click',async e=>{const cell=e.target.closest('#lb-she
   else if(a==='more'){shown+=60;drawResults()}
   else if(a==='clear'){F={...F0,status:'all',sort:F.sort};viewCollection()}
   else if(a==='csv')csv();
+  else if(a==='swap'){if(!b.disabled){b.disabled=true;swapList().finally(()=>{b.disabled=false})}}
   else if(a==='update')location.reload();
   else if(a==='install'){const i=installer;installer=null;await i?.prompt();route()}
   else if(a==='signout'){b.disabled=true;leaving=true;clearTimeout(copyT);await REMOTE.signOut();location.hash='';location.reload()}
