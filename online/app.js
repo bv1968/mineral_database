@@ -631,9 +631,9 @@ async function swapList(){
   try{
     measure??=await labelTools();
     data=listPDF({title:'Ruilers',sub:`${list.length===1?t('n1'):t('nn',{n:list.length})}, ${d.toLocaleDateString(LC[lang],{day:'numeric',month:'long',year:'numeric'})}`,page:(n,m)=>t('sw_page',{n,t:m}),
-      head:['mineral','companions','loc','size'].map(k=>t(k==='mineral'?'sw_min':k==='companions'?'sw_comp':k)),
+      head:['sw_nr','sw_min','sw_comp','loc','size'].map(k=>t(k)),
       rows:list.map(s=>{const l=LOC.get(s.loc),z=s.size&&s.size!=='?'?codeItem('size',s.size):null;
-        return [title(s),(s.comp||[]).map(mname).filter(Boolean).join(', '),l&&l.cc!=='XX'&&fold(l.name)!=='unknown'?l.full||l.name:'',z?[z.name,z.limits].filter(Boolean).join(', '):'']})});
+        return [s.nr,title(s),(s.comp||[]).map(mname).filter(Boolean).join(', '),l&&l.cc!=='XX'&&fold(l.name)!=='unknown'?l.full||l.name:'',z?[z.name,z.limits].filter(Boolean).join(', '):'']})});
   }catch(e){console.error(e);return toast(t('sw_fail'))}
   $('#toast').classList.remove('on');if(await deliver(data,`Ruilers-${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())}.pdf`))toast(t('saved2'));
 }

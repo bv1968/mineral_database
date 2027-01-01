@@ -55,7 +55,7 @@ const layout=(type,d,measure,size,top)=>{
 let ready;
 const script=(src,sri)=>new Promise((ok,no)=>{const s=document.createElement('script');s.src=src;if(sri){s.integrity=sri;s.crossOrigin='anonymous'}s.onload=ok;s.onerror=()=>no(new Error(src));document.head.append(s)});
 // The PDF library and the fonts are only fetched when labels are needed.
-window.labelTools=()=>ready??=Promise.all([script('jspdf.js?v=e83eb104f708'),script('labelfonts.js?v=e83eb104f708')]).then(async()=>{
+window.labelTools=()=>ready??=Promise.all([script('jspdf.js?v=f131dd04c037'),script('labelfonts.js?v=f131dd04c037')]).then(async()=>{
   for(const [n,w] of [['regular','400'],['bold','700']])try{const f=new FontFace('Carlito label',`url(data:font/ttf;base64,${LABEL_FONTS[n]})`,{weight:w});document.fonts.add(await f.load())}catch(e){console.warn(e)}
   const doc=newDoc();return (t,pt,b)=>{doc.setFont('Carlito',b?'bold':'normal');doc.setFontSize(pt);return doc.getTextWidth(t)};
 }).catch(e=>{ready=null;throw e});
@@ -76,15 +76,15 @@ window.labelPDF=(type,items,start,sx,sy,measure,size=1,stretch=0)=>{
 };
 // A plain table on A4 portrait. x: {title, sub, head: column names, rows: texts per column, page(n, total)}; call labelTools first.
 window.listPDF=x=>{
-  const doc=newDoc(),M=12,W=[44,44,66,26],G=2,BOTTOM=282,LH=3.9,font=(b,pt)=>{doc.setFont('Carlito',b?'bold':'normal');doc.setFontSize(pt)};
+  const doc=newDoc(),M=12,W=[13,40,41,60,24],G=2,BOTTOM=282,LH=3.9,font=(b,pt)=>{doc.setFont('Carlito',b?'bold':'normal');doc.setFontSize(pt)};
   const X=W.map((_,i)=>M+W.slice(0,i).reduce((a,b)=>a+b+G,0)),cut=(s,i)=>clean(s)?doc.splitTextToSize(clean(s),W[i]):[];
   doc.setProperties({title:x.title});let y;
   const head=()=>{font(1,9);const h=x.head.map(cut);h.forEach((l,i)=>doc.text(l,X[i],y,{lineHeightFactor:LH/(9*PT)}));y+=LH*(Math.max(...h.map(l=>l.length))-1)+1.8;doc.setDrawColor(0);doc.setLineWidth(.4);doc.line(M,y,210-M,y);y+=4.4};
   font(1,20);doc.text(x.title,M,20);font(0,9.5);doc.text(x.sub,210-M,20,{align:'right'});y=29;head();
   for(const r of x.rows){
-    const c=r.map((s,i)=>{font(i===0,9);return cut(s,i)}),h=LH*Math.max(1,...c.map(l=>l.length));
+    const c=r.map((s,i)=>{font(i===1,9);return cut(s,i)}),h=LH*Math.max(1,...c.map(l=>l.length));
     if(y+h-LH>BOTTOM){doc.addPage();y=16;head()}
-    c.forEach((l,i)=>{if(l.length){font(i===0,9);doc.text(l,X[i],y,{lineHeightFactor:LH/(9*PT)})}});
+    c.forEach((l,i)=>{if(l.length){font(i===1,9);doc.text(l,X[i],y,{lineHeightFactor:LH/(9*PT)})}});
     y+=h-LH+1.6;doc.setDrawColor(200);doc.setLineWidth(.15);doc.line(M,y,210-M,y);y+=4.2;
   }
   const n=doc.getNumberOfPages();for(let i=1;i<=n;i++){doc.setPage(i);font(0,8);doc.text(x.page(i,n),210-M,290,{align:'right'})}
