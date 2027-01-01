@@ -55,7 +55,7 @@ async function takeCopy(){
 }
 // Highest number ever used. The "numbers" collection remembers it after a specimen is deleted or re-identified.
 async function highest(key){
-  await sync();let hi=nums.get(key)?.last||0;
+  await sync();let hi=0;for(const [k,x] of nums)if(real(k)===key)hi=Math.max(hi,x.last||0);
   for(const s of rows.specimens.values())if(key==='_all')hi=Math.max(hi,s.nr);else if(s.m===key)hi=Math.max(hi,s.n);
   return hi;
 }
@@ -89,11 +89,27 @@ for(const [id,cs] of CRYSTAL)if(baseMin.has(id))baseMin.get(id).cs=cs;
 for(const [id,tl,fr] of TYPELOC)if(baseMin.has(id))Object.assign(baseMin.get(id),{tl,fr:fr||[]});
 const baseLoc=new Map(LOCALITIES.map(([id,name,cc,full])=>[id,{id,name,cc,full}]));
 let MIN,LOC;
+// An own entry that says the same as a built-in one (it was added before the built-in list had it) counts as the built-in one.
+// twin: own id -> built-in id. The stored entry stays as it is; specimens point to the built-in id from their next change on.
+let twin=new Map(),known;
+const real=id=>twin.get(id)||id;
+function findTwins(){
+  twin=new Map();const own=(col,base)=>[...rows[col]].filter(([id])=>!base.has(id)),M=own('minerals',baseMin),L=own('localities',baseLoc);if(!M.length&&!L.length)return;
+  const key=(...x)=>x.map(y=>fold(y||'').trim()).join('|');
+  if(!known){known={m:new Map(),l:new Map()};for(const m of baseMin.values()){const k=key(m.name,m.parent);if(!known.m.has(k))known.m.set(k,m.id)}for(const l of baseLoc.values()){const k=key(l.name,l.full);if(!known.l.has(k))known.l.set(k,l)}}
+  for(const [id,d] of L){const b=known.l.get(key(d.name,d.full));if(b&&(b.cc===d.cc||!d.cc||d.cc==='XX'))twin.set(id,b.id)}
+  for(const varieties of [false,true])for(const [id,d] of M)if(!!d.parent===varieties){const b=known.m.get(key(d.name,d.parent&&real(d.parent)));if(b)twin.set(id,b)}
+  if(twin.size)for(const [id,s] of rows.specimens)if(twin.has(s.m)||twin.has(s.v)||twin.has(s.loc)||s.comp?.some(c=>twin.has(c)))rows.specimens.set(id,{...s,m:real(s.m),v:real(s.v),loc:real(s.loc),comp:(s.comp||[]).map(real)});
+}
 function rebuild(){
+  findTwins();
   MIN=new Map(baseMin);MIN.set('unknown',{id:'unknown',name:'',unknown:1,strunz:'',formula:''});
-  for(const [id,d] of rows.minerals){const b=baseMin.get(id);MIN.set(id,{group:b?.group,cs:b?.cs,tl:b?.tl,fr:b?.fr,...d,id})};
+  for(const [id0,d0] of rows.minerals){const id=real(id0),b=baseMin.get(id);if(id!==id0&&rows.minerals.has(id))continue;
+    const d={...d0};if(id!==id0)for(const f in d)if(d[f]===''||d[f]==null||(Array.isArray(d[f])&&!d[f].length))delete d[f];   // what the own entry leaves open comes from the built-in one
+    if(d.parent)d.parent=real(d.parent);for(const f of ['tl','fr'])if(Array.isArray(d[f]))d[f]=d[f].map(real);
+    MIN.set(id,{...(id!==id0?b:{group:b?.group,cs:b?.cs,tl:b?.tl,fr:b?.fr}),...d,id})}
   LOC=new Map(baseLoc);
-  for(const [id,d] of rows.localities)LOC.set(id,{...d,id});
+  for(const [id,d] of rows.localities)if(!twin.has(id))LOC.set(id,{...d,id});
 }
 rebuild();
 const mname=id=>{const m=MIN.get(id);return !m?'':m.unknown?t('unknown'):m.name};
@@ -735,7 +751,7 @@ async function saveMany(list,step){
     for(const [c,id,x] of part){holder(c).set(id,x);if(c==='specimens')when.set(id,Date.now())}list.splice(0,part.length);step()}}
   finally{bulk=false;rebuild()}
 }
-const usedNumbers=async()=>{await sync();return new Map([...nums].map(([k,x])=>[k,x.last]))};
+const usedNumbers=async()=>{await sync();const m=new Map();for(const [k,x] of nums)m.set(real(k),Math.max(m.get(real(k))||0,x.last));return m};
 const importer=importPage({t,esc,$,newId,numbers:usedNumbers,save:saveMany,can:()=>ready&&!!me,finished:()=>{LB.sel=null;F={...F0}},
   data:()=>({rows,MIN,LOC,baseMin,baseLoc,CN,CUR,codeItems,lang,fold,newId}),
   describe:(s,add)=>{const m=i=>add.minerals.find(x=>x.id===i)?.doc||MIN.get(i)||{},l=add.localities.find(x=>x.id===s.loc)?.doc||LOC.get(s.loc),z=(s.v&&m(s.v).strunz)||m(s.m).strunz;
