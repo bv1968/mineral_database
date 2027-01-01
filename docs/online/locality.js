@@ -24,3 +24,21 @@ window.parseLocality=raw=>{
   return {name:p[0],cc,full:p.join(', ')};
 };
 }
+
+// Decides whether two localities {name,cc,full} are the same place, written differently.
+{
+const flat=x=>String(x||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/ß/g,'ss').replace(/ø/g,'o').replace(/ł/g,'l').replace(/[’'`´".]/g,'');
+const KIND=new Set('mine mines mina mijn mijnen quarry quarries quary groeve groeves steengroeve steengroeven kalksteengroeve grube gruben gruva gruvan steinbruch carriere cava cantera miniera claim claims pegmatite pegmatiet coalmine steenkoolmijn steenkolenmijn kolenmijn schacht shaft the de la le les el los las di du des of and van der die das'.split(' '));
+const FAR=new Set('usa us uk gb england scotland wales germany deutschland duitsland france frankrijk belgium belgie italy italie spain spanje greece griekenland morocco marokko switzerland zwitserland austria oostenrijk canada australia australie russia rusland czech republic czechia slovakia sweden norway portugal poland romania bulgaria hungary mexico chile bolivia peru brazil brazilie argentina china japan india pakistan namibia congo drc dem rep south africa zuid ireland turkey iran finland denmark greenland tanzania zambia zimbabwe madagascar mozambique province prov district dist region reg county co state department dept departement municipality mun area mts mountains mt north east west central area prefecture pref field complex city near'.split(' '));
+const SAY={henegouwen:'hainaut',luik:'liege',namen:'namur',antwerpen:'antwerp',luxemburg:'luxembourg',toscana:'tuscany',toscane:'tuscany',toskana:'tuscany',sicilie:'sicily',sicilia:'sicily',sardinie:'sardinia',sardegna:'sardinia',bohemen:'bohemia',oeral:'urals',steiermark:'styria',karinthie:'carinthia',shaba:'katanga',sachsen:'saxony',saksen:'saxony',bretagne:'brittany',bourgogne:'burgundy',piemont:'piedmont',piemonte:'piedmont',attiki:'attica',attika:'attica',kazachstan:'kazakhstan',madagaskar:'madagascar',tunesia:'tunisia',tunesie:'tunisia',schwarzwald:'blackforest',genova:'genoa',saint:'st',sint:'st',dist:'district',distr:'district',prov:'province',provincie:'province',californie:'california',bolivie:'bolivia',siberie:'siberia',spanje:'spain',eilanden:'islands',canarische:'canary',zuid:'south',noord:'north'};
+const cut=x=>flat(x).replace(/black forest|zwarte woud/g,'blackforest').split(/[^a-z0-9\u0400-\u04ff#]+/).filter(Boolean).map(w=>SAY[w]||w);
+const cache=new Map();
+const parts=l=>{const k=l.name+'|'+l.cc+'|'+l.full;let p=cache.get(k);if(!p){const n=cut(l.name),core=n.filter(w=>!KIND.has(w)),all=cut(l.full);p={n:n.join(' '),all:all.join(' '),core:(core.length?core:n).sort().join(' '),rest:new Set(all.filter(w=>w.length>2&&!FAR.has(w)&&!KIND.has(w)&&!n.includes(w)))};cache.set(k,p)}return p};
+window.samePlace=(a,b)=>{
+  if(a.cc!==b.cc&&a.cc&&b.cc&&a.cc!=='XX'&&b.cc!=='XX')return false;
+  const p=parts(a),q=parts(b);if(p.all&&p.all===q.all)return true;if(p.n!==q.n&&p.core!==q.core)return false;
+  if(!p.rest.size||!q.rest.size)return p.n===q.n;       // one says no more than name and country
+  for(const w of p.rest)if(q.rest.has(w))return true;
+  return p.n===q.n&&a.cc!=='US';                       // the USA has many mines with the same name
+};
+}

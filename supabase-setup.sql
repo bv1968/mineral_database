@@ -26,7 +26,7 @@ create policy "own records" on public.records for all to authenticated
 
 -- Changes when anything in the collection changes; laptop and phone ask for this to see if they must reload.
 create or replace function public.collection_stamp() returns text language sql stable security invoker set search_path = '' as
-$$ select count(*) || ' ' || coalesce(max(changed_at)::text, '') from public.records where user_id = (select auth.uid()) $$;
+$$ select count(*) || ' ' || coalesce(max(changed_at)::text, '') || ' ' || coalesce(sum(extract(epoch from changed_at)), 0) from public.records where user_id = (select auth.uid()) $$;
 
 -- Changes only the given fields, so a photo added on the phone can't undo an edit on the laptop.
 create or replace function public.patch_record(p_col text, p_id text, p_data jsonb) returns boolean language plpgsql security invoker set search_path = '' as
@@ -36,7 +36,7 @@ $$ begin
 end $$;
 
 -- Puts a backup back: replaces the whole collection, or nothing at all if something is wrong.
-create or replace function public.replace_records(p_rows jsonb) returns void language plpgsql security invoker set search_path = '' as
+create or replace function public.replace_records(p_rows jsonb) returns void language plpgsql security invoker set search_path = '' set statement_timeout = '60s' as
 $$ begin
   delete from public.records where user_id = (select auth.uid());
   insert into public.records (user_id, col, id, data)
